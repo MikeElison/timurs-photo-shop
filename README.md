@@ -1,8 +1,10 @@
 # Timurs’s photography shop
 
-A local Next.js/TypeScript prototype with a gallery, photo-details pages, and simple photo administration backed by PostgreSQL. Administrator sign-in, Stripe test Checkout integration, order records, a private local purchase-email outbox, and secure original downloads are implemented. Stripe credentials are required to exercise a real test transaction. Customer accounts and deployment remain future work.
+A local Next.js/TypeScript prototype with a gallery, photo-details pages, and simple photo administration backed by PostgreSQL. Administrator sign-in, Stripe test Checkout integration, order records, a private local purchase-email outbox, and secure original downloads are implemented. Optional email-verified customer accounts, private purchase history, repeat downloads, and guest access recovery are implemented locally. Guest checkout remains available. Stripe credentials are required to exercise a real test transaction. Deployment and real email delivery remain future work.
 
 See **[Local sign-in and test purchases](docs/test-purchases.md)** for the new milestone, first sign-in, and Stripe setup.
+
+See **[Customer accounts and guest access](docs/customer-accounts.md)** for registration, purchase history, linking earlier guest purchases after email verification, and requesting fresh access emails without registering.
 
 ## Run on your Mac
 
@@ -44,7 +46,7 @@ A labelled test illustration has been left as a draft on this Mac. It is not pho
 
 - PostgreSQL holds photo metadata, prices, and publication state.
 - `.local-data/photos/<id>/original` contains the exact uploaded original, outside `public/`.
-- The generated preview is a JPEG with a maximum dimension of 1600 pixels, embedded repeating watermark, and no original EXIF metadata. The resized preview must retain at least 180 pixels on its shortest side and 360 on its longest, so its watermark stays readable. Only previews have an HTTP handler.
+- The generated preview is a JPEG with a maximum dimension of 1600 pixels, embedded repeating watermark, and no original EXIF metadata. The resized preview must retain at least 180 pixels on its shortest side and 360 on its longest, so its watermark stays readable. Previews have a dedicated HTTP handler; originals require a paid-order entitlement and an expiring download token.
 - `.local-data/`, `.env.local`, dependencies, and generated build files are ignored by Git. **Your GitHub push does not back up uploaded photos or the local database.** Retain your source photos separately. A managed storage/database backup plan comes before launch.
 - Administration works only after an allowlisted administrator signs in, in development with `LOCAL_CATALOG=1` and the configured loopback origin. Mutations require a matching Origin. See the sign-in guide above. Every mutation and draft preview rechecks the session; signed-out visitors cannot manage the catalogue.
 - Local filesystem storage is a development stand-in for private object storage. Do not deploy this local storage/database setup.
@@ -94,3 +96,41 @@ It checks every upload with that exact title, so duplicate test titles are allow
 - `docs/requirements.md`: agreed product scope and deferred decisions.
 
 The application needs the database at request time; builds do not require it. No external font or image service is required.
+
+## Local review — 3 December 2026
+
+The gallery now pages through 24 uploaded photos at a time, with labelled sample
+illustrations on the last page. Administration shows ten editable photos per
+page; customer history and administrator orders show 20 orders per page; the
+private test outbox shows 25 messages per page. Previous/Next links keep older
+items accessible. Migration 004 adds indexes for these ordered queries. Run
+`npm run db:start` after pulling the changes to apply it without losing data.
+
+Off-screen previews use lazy loading. Preview handlers still recheck publication
+and administrator access on every request; they are not put in a shared image
+cache that could keep serving a photo after it returns to draft. Photo metadata
+and detail rendering share their lookup within a single render only. Prices,
+private histories, and sessions are not cached across customers.
+
+A verified paid Stripe test session can recover an order after an uncertain
+Checkout-creation response, including when its session ID could not be saved.
+The order reference, amount, currency, and session binding are validated before
+granting access; concurrent/repeated notifications still enqueue one email.
+See the recovery regression in `tests/integration/journey.test.ts`.
+
+Keyboard focus is visible on smaller buttons and expandable controls, there is
+a Skip to content link, and expired purchase links lead to purchase-access
+recovery instead of a photo-not-found message. Checkout selection controls stay
+fixed while opening Stripe, and its browser request has a timeout. Unexpected
+page errors have a retry screen. Email countdown timers stop after reaching zero.
+
+Integration files run serially because they share this project's local database
+and outbox. Their temporary rows/files are cleaned up; the tests do not charge
+cards. The HTTP smoke check locates each labelled test upload on its actual
+gallery page, including when that page is no longer the first one.
+
+This review covers the local prototype. External Stripe Checkout/webhook testing
+still requires a configured sandbox. Real transactional email, cloud storage,
+production HTTPS/cookie configuration, monitoring and backup restoration need
+verification when those services are implemented. Timurs's decisions about
+public metadata, final licences, markets and tax remain separate launch work.

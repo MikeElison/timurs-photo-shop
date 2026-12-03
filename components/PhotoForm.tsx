@@ -13,7 +13,7 @@ export default function PhotoForm({ photo }: { photo?: EditablePhoto }) {
   const prefix = photo?.id ?? 'new';
   const [visibility, setVisibility] = useState(photo?.published ? 'published' : 'draft');
   useEffect(() => { setVisibility(photo?.published ? 'published' : 'draft'); }, [photo?.published]);
-  return <form method="post" ref={formRef} className="photo-form" onSubmit={event => {
+  return <form method="post" ref={formRef} className="photo-form" aria-label={photo ? `Edit ${photo.title}` : 'Add a photo'} onSubmit={event => {
     event.preventDefault();
     if (ratesLoading) return;
     const data = new FormData(event.currentTarget);

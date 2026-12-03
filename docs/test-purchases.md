@@ -63,12 +63,13 @@ Email delivery is local only; nothing reaches the buyer's real inbox yet. Access
 - PostgreSQL stores order snapshots, including email, photo title, licence text/version, currency, integer amount, test Checkout session, and payment state. Changing photo prices later does not change an existing order.
 - Prices always come from the server-side published catalogue. Client-submitted amounts are not used. Originals remain outside `public/`.
 - Checkout creation uses an idempotency key. Fulfilment locks the order row and validates a retrieved, paid, test-mode Stripe session against its recorded amount, currency, session ID, and metadata.
+- If Checkout creation has an uncertain response or the session ID could not be saved, the verified paid session can recover the order. Recovery requires matching order metadata and client reference as well as amount/currency; a conflicting saved session is rejected. A creation failure is not treated as proof that Stripe can never confirm payment.
 - The webhook verifies Stripe's signature over the raw request body. Duplicate or concurrent payment notifications do not create duplicate entitlements/emails. A failed delivery returns an error so Stripe can retry.
 - Payment confirmation and the email outbox entry commit together. Local delivery uses the same UUID filename on retries. If local email delivery fails, retry the webhook, open the protected outbox page, or run `npm run mail:flush`.
 - Purchase/access/download token hashes are stored in entitlement tables. Plaintext access links exist in the private email outbox, as they would in actual emails. Session cookies are HttpOnly and SameSite=Strict. The local HTTP development cookie is not Secure; internet deployment requires HTTPS and a deployment-specific security review.
 - Requests/links containing tokens should not be shared or copied into issues. Private responses use no-store and origin-only referrer headers. Next.js development request logs may contain test URLs; do not publish those logs.
 - Unpaid and mismatched sessions cannot grant access. Pending/cancelled attempts do not receive purchase emails. Authentication, checkout, and downloads are disabled in production mode for this local milestone.
-- Refunds/disputes, account purchase history, email-based guest-to-account linking, real email delivery, tax handling, object-storage downloads, final policies, monitoring, and deployment remain later work.
+- Optional verified customer accounts, purchase history, verified email-based access to earlier guest purchases, and guest access recovery are now implemented locally. See [Customer accounts and guest access](customer-accounts.md). Refunds/disputes, real email delivery, tax handling, object-storage downloads, final policies, monitoring, and deployment remain later work.
 
 ## Verification
 

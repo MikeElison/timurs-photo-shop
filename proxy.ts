@@ -10,4 +10,4 @@ export function proxy(request: NextRequest) {
   response.headers.set('X-Robots-Tag','noindex, nofollow');
   return response;
 }
-export const config = { matcher: ['/admin/:path*','/auth/:path*','/purchases/:path*','/downloads/:path*','/api/checkout','/api/stripe/webhook'] };
+export const config = { matcher: ['/admin/:path*','/auth/:path*','/account/:path*','/purchases/:path*','/downloads/:path*','/api/checkout','/api/stripe/webhook'] };

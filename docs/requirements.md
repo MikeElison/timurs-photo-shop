@@ -4,6 +4,19 @@ Seller: Timurs, UK. Keep administration simple for a nontechnical owner. Michael
 
 Stack: TypeScript, React/Next.js, PostgreSQL, private object storage, Stripe Checkout. Hosting undecided; no commitment to Crazy Domains. Prefer low operating costs and modest managed services. Source: current chat and “Photo Shop Backend Build”, read 29 October 2026.
 
+## Confirmed customer access — 2 November 2026
+
+Timurs confirmed optional private email-verified accounts, purchase history,
+repeat downloads, and access to earlier guest purchases only after verifying the
+matching email. Guest checkout remains available. Guests can request a fresh
+purchase-access email without registering; account status does not change the
+order, receipt, purchased licence, or download entitlement.
+
+Implemented locally using password-free email links, separate customer sessions,
+and a private local outbox. See [Customer accounts and guest access](customer-accounts.md)
+for testing, temporary-link/session lifetimes, throttling, and deployment limits.
+The chronological milestone descriptions below record earlier scope.
+
 ## Milestone 1
 
 Local gallery and photo-details pages; labelled sample content and sample prices; personal/commercial selection; GBP/EUR/USD display. No deployment or live payments.

@@ -1,0 +1,115 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { db } from './db';
+import { appOrigin, hashToken, newToken, normalizeEmail, validToken } from './security';
+import { ACCESS_COOLDOWN_SECONDS, accessRequestLimit, type AccessRequestResult } from './access-throttle';
+import { ORDER_PAGE_SIZE, pageOf, parsePage } from './pagination';
+
+export type AccessPurpose = 'register' | 'login' | 'recover';
+export function isAccessPurpose(value: unknown): value is AccessPurpose {
+  return value === 'register' || value === 'login' || value === 'recover';
+}
+export const CUSTOMER_COOKIE = 'timurs_customer';
+export const ACCOUNT_SECONDS = 8 * 3600;
+export const GUEST_SECONDS = 30 * 60;
+
+export async function requestCustomerAccess(address: string, purpose: AccessPurpose): Promise<AccessRequestResult> {
+  const email = normalizeEmail(address);
+  if (!isAccessPurpose(purpose)) throw new Error('Invalid access purpose.');
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    // A shared local limit also covers requests for many different addresses.
+    // Do not trust caller-supplied forwarding headers as an IP identity.
+    await client.query('SELECT pg_advisory_xact_lock(731983)');
+    await client.query("DELETE FROM customer_access_requests WHERE created_at<now()-interval '1 hour'");
+    await client.query('DELETE FROM customer_email_tokens WHERE expires_at<=now()');
+    await client.query('DELETE FROM customer_sessions WHERE expires_at<=now()');
+    const now = (await client.query('SELECT clock_timestamp() AS now')).rows[0].now as Date;
+    const recent = await client.query("SELECT email_hash,created_at FROM customer_access_requests WHERE created_at>$1::timestamptz-interval '1 hour'", [now]);
+    const limit = accessRequestLimit(recent.rows.map(row => ({ emailHash: row.email_hash, createdAt: row.created_at.getTime() })), hashToken(email), now.getTime());
+    if (limit) {
+      await client.query('COMMIT'); return { blocked: true, ...limit };
+    }
+    await client.query('INSERT INTO customer_access_requests(email_hash,created_at) VALUES($1,$2)', [hashToken(email), now]);
+    const eligible = purpose === 'register' || (purpose === 'login'
+      ? (await client.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount
+      : (await client.query("SELECT 1 FROM orders WHERE email=$1 AND status='paid' LIMIT 1", [email])).rowCount);
+    if (eligible) {
+      const token = newToken();
+      await client.query("INSERT INTO customer_email_tokens(token_hash,email,purpose,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')", [hashToken(token), email, purpose]);
+      const action = purpose === 'register' ? 'Verify your email to create an account' : purpose === 'login' ? 'Sign in to your account' : 'Access your purchases without an account';
+      // Fragments stay in the browser rather than appearing in HTTP request URLs.
+      const link = `${appOrigin()}/account/confirm#token=${token}&purpose=${purpose}`;
+      const subject = purpose === 'register' ? 'Verify your email for Timurs Photography' : purpose === 'login' ? 'Your sign-in link for Timurs Photography' : 'Your purchase-access link for Timurs Photography';
+      await client.query('INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body) VALUES($1,$2,$3,$4,$5)', [randomUUID(), `customer:${hashToken(token)}`, email, subject, `Timurs Photography\n\n${action}\n\nOpen ${link}\n${purpose === 'register' ? 'On the page, choose "Create my account" to finish verification and registration.' : 'Then confirm access.'} This private link expires in 30 minutes and works once. Use a new email link each time you sign in.\n${purpose === 'recover' ? 'No customer account will be created. Guest access lasts 30 minutes; you can request another email later.' : 'Account sign-in lasts eight hours. Registration is optional; guest checkout remains available.'}\nIf you did not request this, ignore this email.`]);
+    }
+    await client.query('COMMIT');
+    return { blocked: false, retryAt: now.getTime() + ACCESS_COOLDOWN_SECONDS * 1000, limit: 'cooldown' };
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+}
+
+// A non-consuming check for the confirmation screen. Verification still checks
+// atomically on POST, so an intervening redemption cannot make a link reusable.
+export async function customerLinkAvailable(token: unknown, purpose: unknown) {
+  if (!validToken(token) || !isAccessPurpose(purpose)) return false;
+  const result = await db.query('SELECT 1 FROM customer_email_tokens WHERE token_hash=$1 AND purpose=$2 AND expires_at>now()', [hashToken(token), purpose]);
+  return Boolean(result.rowCount);
+}
+
+export async function redeemCustomerAccess(token: unknown, purpose: unknown) {
+  if (!validToken(token) || !isAccessPurpose(purpose)) return undefined;
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query('DELETE FROM customer_email_tokens WHERE token_hash=$1 AND purpose=$2 AND expires_at>now() RETURNING email', [hashToken(token), purpose]);
+    if (!result.rowCount) { await client.query('COMMIT'); return undefined; }
+    const email = result.rows[0].email as string;
+    if (purpose === 'register') await client.query('INSERT INTO customer_accounts(email) VALUES($1) ON CONFLICT(email) DO NOTHING', [email]);
+    if (purpose === 'login' && !(await client.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount) {
+      await client.query('COMMIT'); return undefined;
+    }
+    const session = newToken(), kind = purpose === 'recover' ? 'guest' : 'account';
+    const maxAge = kind === 'guest' ? GUEST_SECONDS : ACCOUNT_SECONDS;
+    await client.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,$3,now()+$4*interval '1 second')", [hashToken(session), email, kind, maxAge]);
+    await client.query('COMMIT');
+    return { session, maxAge };
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+}
+
+export async function customerIdentity(token: unknown) {
+  if (!validToken(token)) return undefined;
+  const result = await db.query(`SELECT s.email,s.kind FROM customer_sessions s
+    WHERE s.token_hash=$1 AND s.expires_at>now()
+    AND (s.kind='guest' OR EXISTS(SELECT 1 FROM customer_accounts c WHERE c.email=s.email))`, [hashToken(token)]);
+  return result.rows[0] as { email: string; kind: 'guest' | 'account' } | undefined;
+}
+
+export async function customerPurchases(token: unknown, requestedPage = 1) {
+  const identity = await customerIdentity(token);
+  if (!identity) return undefined;
+  // Email comes ONLY from the verified session, never a query/form parameter.
+  // This includes past guest purchases and new purchases without changing their snapshots.
+  const page = parsePage(requestedPage);
+  const result = await db.query(`SELECT id,photo_title,licence,licence_terms,currency,amount,paid_at
+    FROM orders WHERE email=$1 AND status='paid' ORDER BY paid_at DESC,id LIMIT $2 OFFSET $3`, [identity.email, ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE]);
+  const resultPage = pageOf(result.rows, page, ORDER_PAGE_SIZE);
+  return { ...identity, orders: resultPage.items, page, hasNext: resultPage.hasNext };
+}
+
+export async function customerDownload(token: unknown, orderId: unknown) {
+  if (typeof orderId !== 'string' || !/^[0-9a-f-]{36}$/.test(orderId)) return undefined;
+  const identity = await customerIdentity(token);
+  if (!identity) return undefined;
+  const download = newToken();
+  const result = await db.query(`INSERT INTO download_tokens(token_hash,order_id,expires_at)
+    SELECT $1,id,now()+interval '5 minutes' FROM orders WHERE id=$2 AND email=$3 AND status='paid'
+    RETURNING order_id`, [hashToken(download), orderId, identity.email]);
+  return result.rowCount ? download : undefined;
+}
+
+export async function revokeCustomerSession(token: unknown) {
+  if (validToken(token)) await db.query('DELETE FROM customer_sessions WHERE token_hash=$1', [hashToken(token)]);
+}

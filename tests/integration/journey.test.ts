@@ -13,6 +13,29 @@ import { storePhoto,removePhoto } from '../../lib/photo-storage';
 import { deliverOutbox } from '../../lib/outbox';
 const base='http://127.0.0.1:3000';
 after(async()=>{await db.end();});
+test('verified paid Checkout recovers a missing session binding and failed response without duplicate access', async () => {
+ const photoId=randomUUID(),email=`recovery-${randomUUID()}@example.invalid`;
+ try {
+  await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices) VALUES($1,$2,$3,$4,360,180,$5)',[photoId,'Checkout recovery fixture','Tests','Disposable fixture',{}]);
+  for(const status of ['pending','checkout_failed']) {
+   const orderId=randomUUID(),sessionId=`cs_test_${randomUUID()}`;
+   await db.query('INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[orderId,photoId,email,'Paid snapshot','personal','TEST recovery licence','GBP',1500,status]);
+   const session={id:sessionId,livemode:false,mode:'payment',payment_status:'paid',metadata:{order_id:orderId},client_reference_id:orderId,amount_total:1500,currency:'gbp'} as unknown as Stripe.Checkout.Session;
+   for(const bad of [{...session,client_reference_id:randomUUID()},{...session,client_reference_id:null},{...session,amount_total:1},{...session,currency:'eur'},{...session,payment_status:'unpaid'}]) await assert.rejects(fulfilSession(bad as Stripe.Checkout.Session));
+   assert.equal((await db.query('SELECT status FROM orders WHERE id=$1',[orderId])).rows[0].status,status);
+   await Promise.all([fulfilSession(session),fulfilSession(session)]);
+   const order=(await db.query('SELECT status,stripe_session_id,amount FROM orders WHERE id=$1',[orderId])).rows[0];
+   assert.equal(order.status,'paid');assert.equal(order.stripe_session_id,sessionId);assert.equal(order.amount,1500);
+   assert.equal((await db.query('SELECT 1 FROM email_outbox WHERE dedupe_key=$1',[`purchase:${orderId}`])).rowCount,1);
+   await assert.rejects(fulfilSession({...session,id:`cs_test_${randomUUID()}`} as Stripe.Checkout.Session));
+  }
+ } finally {
+  const messages=await db.query('DELETE FROM email_outbox WHERE recipient=$1 RETURNING id',[email]);
+  for(const message of messages.rows) await unlink(path.join('.local-data/mail',`${message.id}.txt`)).catch(()=>{});
+  await db.query('DELETE FROM orders WHERE photo_id=$1',[photoId]);
+  await db.query('DELETE FROM photos WHERE id=$1',[photoId]);
+ }
+});
 test('admin links are allowlisted, single-use, expiring; sessions protect pages and logout revokes them',async()=>{
  const email=`review-${randomUUID()}@example.invalid`;
  let cookie='';const mailIds:string[]=[];

@@ -4,3 +4,10 @@ nav{display:flex;gap:20px;flex-wrap:wrap}header{gap:20px;flex-wrap:wrap}.admin{p
 .photo-form .secondary-button{background:#f5f3ed;color:#293f37;border:1px solid #657568;cursor:pointer;margin-bottom:12px}.photo-form .text-button{background:transparent;color:#293f37;text-decoration:underline;cursor:pointer;text-align:left;padding:8px 0;margin-bottom:18px}.photo-form .price-editor .price-fields{margin-top:20px}.price-editor>p{font-size:13px;line-height:1.6}.price-editor .rate-note{padding:12px;border-left:3px solid #657568}.price-fields small{margin-top:-10px;margin-bottom:14px}
 
 .primary-button{background:#293f37;color:white;cursor:pointer}.primary-button:disabled{opacity:.6;cursor:wait}.purchase input[type=email]{width:100%;padding:12px;margin:10px 0;border:1px solid #899687;font:inherit}.purchase input:focus-visible,.primary-button:focus-visible{outline:3px solid #a65e36;outline-offset:3px}.text-button{background:transparent;color:inherit;cursor:pointer;padding:5px}nav form{margin:0}pre{font-size:13px;line-height:1.7}
+
+button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #a65e36;outline-offset:4px}
+.skip-link{position:absolute;left:16px;top:0;transform:translateY(-150%);padding:12px;background:#293f37;color:white;z-index:100}
+.skip-link:focus{transform:translateY(0)}
+.pagination{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin:30px 0}
+.pagination a{padding:10px;border:1px solid #899687}
+.catalogue-message{overflow-wrap:anywhere}
