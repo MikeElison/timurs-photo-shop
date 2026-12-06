@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { stat } from 'node:fs/promises';
-import path from 'node:path';
+import { assertOriginal } from './photo-storage';
 import { smallForm } from './http-form';
 import { db } from './db';
 import { findUploaded } from './catalog';
 import { isPhotoId } from './catalog-validation';
 import { stripeClient } from './stripe';
 import { appOrigin, isLocalRuntime, localHeaders, normalizeEmail, TEST_LICENCES } from './security';
+import { customerIdentity, CUSTOMER_COOKIE } from './customers';
 
 // Tests supply a real Stripe SDK with an isolated transport. HTTP callers
 // cannot supply a client or override the server's catalogue prices.
@@ -17,10 +17,18 @@ export async function handleCheckout(request: Request, client = stripeClient) {
   let email: string;
   try {
     form = await smallForm(request);
-    email = normalizeEmail(form.get('email'));
   } catch {
     return Response.json({ error: 'Enter a valid purchase email and checkout form.' }, { status: 400 });
   }
+  // A verified customer session is authoritative even if a caller supplies a
+  // different email. Guest form addresses never establish an account session.
+  const token = request.headers.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(`${CUSTOMER_COOKIE}=`))?.slice(CUSTOMER_COOKIE.length + 1);
+  let customer;
+  try { customer = await customerIdentity(token); }
+  catch { return Response.json({ error: 'Could not check your sign-in. Please try again.' }, { status: 503 }); }
+  if (form.get('useVerifiedEmail') === '1' && !customer) return Response.json({ error: 'Your sign-in has expired. Sign in again or reload this page to check out as a guest.' }, { status: 401 });
+  try { email = customer?.email ?? normalizeEmail(form.get('email')); }
+  catch { return Response.json({ error: 'Enter a valid purchase email.' }, { status: 400 }); }
   const id = form.get('photoId'), currency = form.get('currency'), licence = form.get('licence');
   if (typeof id !== 'string' || !isPhotoId(id) || !['GBP', 'EUR', 'USD'].includes(String(currency)) || !['personal', 'commercial'].includes(String(licence))) return Response.json({ error: 'Choose a valid photo, currency, and licence.' }, { status: 400 });
   let orderId: string | undefined;
@@ -28,7 +36,7 @@ export async function handleCheckout(request: Request, client = stripeClient) {
     const stripe = client();
     const photo = await findUploaded(id);
     if (!photo) return Response.json({ error: 'This photo is not available.' }, { status: 404 });
-    await stat(path.join(process.cwd(), '.local-data', 'photos', id, 'original'));
+    await assertOriginal(id, photo.storage);
     const selectedCurrency = currency as 'GBP' | 'EUR' | 'USD', selectedLicence = licence as 'personal' | 'commercial';
     const amount = photo.prices[selectedCurrency]?.[selectedLicence];
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('The selected price is unavailable.');

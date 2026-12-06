@@ -14,9 +14,9 @@ const cookie = `timurs_admin=${token}`;
 try {
 await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
 await db.query("INSERT INTO admin_sessions(token_hash,email,expires_at) VALUES($1,$2,now()+interval '5 minutes')", [hashToken(token), email]);
-const admin = await fetch(`${base}/admin`, { headers: { Cookie: cookie } });
+const admin = await fetch(`${base}/admin/photos/new`, { headers: { Cookie: cookie } });
 assert.equal(admin.status, 200, 'Start npm run dev with LOCAL_CATALOG=1 first');
-assert.ok((await admin.text()).includes('Your photo collection'), 'The local catalogue must be ready');
+assert.ok((await admin.text()).includes('Add a new photo'), 'The local catalogue must be ready');
 const manifest = JSON.parse(await readFile('.next/dev/server/server-reference-manifest.json', 'utf8'));
 const entry = Object.entries(manifest.node).find(([, action]) => action.exportedName === 'uploadPhoto');
 assert.ok(entry, 'The development upload action must be compiled');
@@ -32,7 +32,7 @@ async function request(size) {
   form.set('collection', 'Regression tests');
   form.set('description', 'Invalid request used only to verify upload limits.');
   form.set('photo', new Blob([new Uint8Array(size)]), 'invalid-regression-file.jpg');
-  const response = await fetch(`${base}/admin`, {
+  const response = await fetch(`${base}/admin/photos/new`, {
     method: 'POST', headers: { 'Next-Action': actionId, Origin: base, Cookie: cookie }, body: await encodeReply([{ message: '' }, form]),
     signal: AbortSignal.timeout(30000),
   });

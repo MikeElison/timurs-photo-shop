@@ -7,7 +7,7 @@ import { db } from '../../lib/db';
 import { storePhoto, removePhoto } from '../../lib/photo-storage';
 import { handleCheckout } from '../../lib/checkout-http';
 import { handleStripeWebhook } from '../../lib/stripe-webhook-http';
-import { TEST_LICENCES } from '../../lib/security';
+import { TEST_LICENCES, hashToken, newToken } from '../../lib/security';
 
 const base = 'http://127.0.0.1:3000', secret = 'whsec_synthetic_not_a_real_secret';
 const previous = { NODE_ENV: process.env.NODE_ENV, LOCAL_CATALOG: process.env.LOCAL_CATALOG, APP_URL: process.env.APP_URL };
@@ -136,4 +136,37 @@ test('signed webhook handler retrieves payment facts, rejects tampering/live/ove
     assert.ok(messages.rows[0].delivered_at);
     assert.match(messages.rows[0].body, /Access your purchase:/);
   } finally { await cleanup(id, email); }
+});
+
+test('verified customer email controls Checkout, forged form email is ignored, and expired sessions require renewed confirmation', async () => {
+  const { id, email } = await fixture();
+  const token = newToken();
+  const sent: string[] = [];
+  const stripe = stripeWithTransport(async (_url, init) => {
+    sent.push(new URLSearchParams(String(init?.body)).get('customer_email')!);
+    return Response.json({ id: `cs_test_${randomUUID()}`, livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_synthetic' });
+  });
+  try {
+    await db.query('INSERT INTO customer_accounts(email) VALUES($1)', [email]);
+    await db.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,'account',now()+interval '1 hour')", [hashToken(token),email]);
+    for (const kind of ['account','guest']) {
+      await db.query('UPDATE customer_sessions SET kind=$2 WHERE token_hash=$1', [hashToken(token),kind]);
+      const request = checkoutRequest(id, 'attacker@example.invalid', { useVerifiedEmail:'1' });
+      request.headers.set('cookie', `unrelated=1; timurs_customer=${token}; other=2`);
+      assert.equal((await handleCheckout(request, () => stripe)).status,200);
+      assert.equal(sent.at(-1),email);
+    }
+    assert.equal((await db.query('SELECT 1 FROM orders WHERE photo_id=$1 AND email=$2',[id,email])).rowCount,2);
+    await db.query("UPDATE customer_sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1",[hashToken(token)]);
+    const expired=checkoutRequest(id,email,{useVerifiedEmail:'1'}); expired.headers.set('cookie',`timurs_customer=${token}`);
+    assert.equal((await handleCheckout(expired,()=>stripe)).status,401);
+    assert.equal(sent.length,2);
+    const guest=checkoutRequest(id,email);guest.headers.set('cookie','timurs_customer=forged');
+    assert.equal((await handleCheckout(guest,()=>stripe)).status,200);
+    assert.equal(sent.at(-1),email);
+  } finally {
+    await db.query('DELETE FROM customer_sessions WHERE email=$1',[email]);
+    await db.query('DELETE FROM customer_accounts WHERE email=$1',[email]);
+    await cleanup(id,email);
+  }
 });

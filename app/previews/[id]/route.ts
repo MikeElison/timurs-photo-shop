@@ -9,7 +9,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!photo) return new Response(null, { status: 404 });
   if (!photo.published) await requireLocalAdmin();
   try {
-    const bytes = await readPreview(id);
+    const bytes = await readPreview(id, photo.storage);
     return new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
   } catch { return new Response(null, { status: 404 }); }
 }

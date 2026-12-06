@@ -8,7 +8,7 @@ export async function deliverOutbox() {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const messages = await db.query('SELECT * FROM email_outbox WHERE delivered_at IS NULL ORDER BY created_at LIMIT 100');
   for (const message of messages.rows) {
-    await writeFile(path.join(folder, `${message.id}.txt`), `LOCAL TEST EMAIL — not sent over the internet\nTo: ${message.recipient}\nSubject: ${message.subject}\n\n${message.body}\n`, { mode: 0o600 });
+    await writeFile(path.join(folder, `${message.id}.txt`), `LOCAL TEST EMAIL — not sent over the internet\nDate: ${message.created_at.toUTCString()}\nTo: ${message.recipient}\nSubject: ${message.subject}\n\n${message.body}\n`, { mode: 0o600 });
     await db.query('UPDATE email_outbox SET delivered_at=now() WHERE id=$1', [message.id]);
   }
 }

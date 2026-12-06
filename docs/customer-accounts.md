@@ -11,7 +11,7 @@ Existing photos, prices, orders, and administrator access are preserved.
 
 ## Optional account
 
-1. Open `/account/sign-in` and use **Create an optional account**.
+1. Open `/account/sign-in` and use **Create an account (optional)**.
 2. Enter the email you want to verify. Requesting an email does not create an
    account and does not grant access to orders.
    A separate **Check your email** page explains the next step.
@@ -44,8 +44,14 @@ mailboxes. There is no email-change facility in this milestone.
 
 ## Guest checkout and fresh access emails
 
-Checkout still requires only an email, not a customer account. For purchases to
+Signed-out checkout requires only an email, not a customer account. For purchases to
 appear in an existing account, use that account's verified email at checkout.
+While an account or verified guest session is active, the photo page displays
+**Purchasing as** with its verified email instead of asking for it again. The
+server obtains that address from the session and ignores any conflicting form
+email. To use a different address, sign out/end guest access first. If the session
+expires while the page is open, checkout asks you to sign in again or reload for
+guest checkout; it does not silently continue using a stale sign-in.
 Order price/currency/licence snapshots and download rights do not depend on
 whether the buyer has an account. Payment is still confirmed only by the
 verified Stripe test webhook, not by the browser return page.
@@ -65,6 +71,35 @@ All new verification email links expire after 30 minutes and can be confirmed
 once. The guest session's 30 minutes starts at confirmation. A customer can
 register later, verify the matching email again, and see the same orders.
 Registration, recovery, and sign-in tokens cannot substitute for one another.
+
+## Navigation and purchase information
+
+The main menu has Collection, My purchases, customer Sign in/Sign out (or End
+guest access), and Admin. Administration pages replace the shop navigation with one header menu: **Your collection**,
+**Add a new photo**, Orders, Email outbox, and **Sign out of administration**.
+Your collection includes drafts and published photos; Add a new photo opens a
+separate protected upload page. Customer My purchases and Sign in are absent
+from the administration menu. The two sign-outs revoke
+only their respective sessions. An Admin link alone never grants administration.
+
+History focuses on photographs, purchase dates, licences and downloads, without
+showing amounts paid. Amounts remain recorded in orders, private purchase
+receipts and the administrator order list. The purchased licence appears under
+**View purchased licence**. Download wording explains
+that every click creates a fresh short-lived link; it does not suggest your
+purchase expires in five minutes. Ordinary text links are underlined and retain
+visible keyboard focus.
+
+New local email files have a UTC Date header based on message creation time.
+New purchase emails also contain the purchase confirmation date/time from the
+paid order. Previously delivered outbox messages are not rewritten. Real email
+transport and its delivery timestamps remain a later milestone.
+
+Regression checks cover separate sign-out, account/guest Checkout email binding,
+conflicting submitted emails, expired sessions, guest checkout and email dates.
+Disposable expiry tests cover both the 30-day purchase-access link and the
+five-minute original-download link by setting their expiry into the past; no
+waiting or alteration of real customer orders is needed.
 
 ## Boundaries and limits
 

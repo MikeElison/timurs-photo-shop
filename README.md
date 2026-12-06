@@ -8,6 +8,8 @@ For Stripe sandbox setup, save the test API key privately in `.env.local`, then 
 
 See **[Customer accounts and guest access](docs/customer-accounts.md)** for registration, purchase history, linking earlier guest purchases after email verification, and requesting fresh access emails without registering.
 
+See **[Private object storage](docs/object-storage.md)** for Amazon S3 development setup and verification. New uploads can use a private bucket; each photo retains its recorded backend, so existing local files continue to work. No existing files are moved automatically. The cloud integration is locally tested; actual AWS verification requires bucket credentials.
+
 ## Run on your Mac
 
 Node.js and PostgreSQL tools (`initdb`, `pg_ctl`) must be on PATH. From this project folder:
@@ -19,7 +21,7 @@ npm run db:start
 npm run dev
 ```
 
-Copy `.env.example` only on first setup; preserve an existing `.env.local`. On this Mac, it has already been created. Open http://127.0.0.1:3000, then choose **Manage photos** or visit `/admin`.
+Copy `.env.example` only on first setup; preserve an existing `.env.local`. On this Mac, it has already been created. Open http://127.0.0.1:3000, then choose **Admin** or visit `/admin`.
 
 `db:start` initializes a separate project database, starts it if needed, and applies the schema migration once. It uses a private Unix socket with no TCP listener. It does not modify other PostgreSQL databases. Running it again preserves your uploads and catalogue. The dev server binds to your computer only.
 
@@ -33,12 +35,12 @@ Start it again with `npm run db:start`. Stopping either server preserves data.
 
 ## Add and publish a photo
 
-1. Open **Manage photos**.
+1. Open **Admin**, sign in, then choose **Add a new photo** from the header menu.
 2. Choose a JPEG or PNG (up to 20 MiB and 50 megapixels). Images too small or narrow for a readable watermark are rejected. Enter a title, collection, and description.
 3. Enter the personal and commercial GBP prices. Choose **Suggest EUR/USD from GBP** to fetch dated reference rates and suggest amounts rounded to the nearest 0.50 (minimum 0.50). While that editor is open, further GBP edits update linked suggestions automatically. Editing a EUR/USD amount makes it a manual override, preserved during rate refreshes; **Use suggestion** links that field again. Existing saved prices are never recalculated just by opening the page. Suggestions must be reviewed and saved explicitly. Amounts accept a decimal point and at most two decimal places; defaults are illustrative.
 
 Rates come from [Frankfurter](https://frankfurter.dev/) and are cached for up to an hour. Requests specify today's UTC date rather than the provider's unbounded latest feed, which can already be dated tomorrow near a day boundary. Only currency codes and the requested date are sent to the service, never photos or their prices. The source date and rates are shown while editing; future-dated rates, rates older than seven days, malformed responses, and network failures leave all prices unchanged. You can always enter prices manually. Saving stores explicit integer prices, so future rate changes do not change them. On a new visit, they appear as entered prices; choose suggestions only when you want to recalculate them. Rate metadata and per-field override markers are not stored; the final amounts are.
-4. Choose **Upload and save draft**. Inspect the watermarked preview under **Uploaded photos**.
+4. Choose **Upload and save draft**. Choose **Your collection** and inspect the draft’s watermarked preview under **Uploaded photos**.
 5. Change **Visibility** to **Published**, then **Save changes**. Open the gallery to see it.
 6. Edit its text/prices or return it to **Draft** with the same form. Drafts are omitted from the gallery and public details pages.
 
@@ -51,7 +53,7 @@ A labelled test illustration has been left as a draft on this Mac. It is not pho
 - The generated preview is a JPEG with a maximum dimension of 1600 pixels, embedded repeating watermark, and no original EXIF metadata. The resized preview must retain at least 180 pixels on its shortest side and 360 on its longest, so its watermark stays readable. Previews have a dedicated HTTP handler; originals require a paid-order entitlement and an expiring download token.
 - `.local-data/`, `.env.local`, dependencies, and generated build files are ignored by Git. **Your GitHub push does not back up uploaded photos or the local database.** Retain your source photos separately. A managed storage/database backup plan comes before launch.
 - Administration works only after an allowlisted administrator signs in, in development with `LOCAL_CATALOG=1` and the configured loopback origin. Mutations require a matching Origin. See the sign-in guide above. Every mutation and draft preview rechecks the session; signed-out visitors cannot manage the catalogue.
-- Local filesystem storage is a development stand-in for private object storage. Do not deploy this local storage/database setup.
+- Local filesystem storage remains the default. Set up private S3-compatible storage using the guide above for new uploads. Existing local originals must be migrated and verified before deployment; do not deploy this local database/filesystem setup.
 
 Without `LOCAL_CATALOG=1`, the original sample gallery still works. If the local database is stopped, the gallery shows a clear notice and sample artwork, and administration shows startup instructions.
 

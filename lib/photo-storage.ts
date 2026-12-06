@@ -1,5 +1,7 @@
 import sharp from 'sharp';
-import { mkdir, writeFile, rm, readFile } from 'node:fs/promises';
+import { mkdir, writeFile, rm, readFile, open, stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { LOCAL_STORAGE, storageLocation, ObjectPhotoStore, originalType, type StorageLocation } from './object-storage';
 import path from 'node:path';
 import { isPhotoId, InputError } from './catalog-validation';
 import { MIN_PREVIEW_SHORT_EDGE, MIN_PREVIEW_LONG_EDGE } from './upload-limits';
@@ -23,7 +25,9 @@ export async function makePreview(bytes: Buffer) {
   const preview = await sharp(resized.data).composite([{ input: watermark, tile: true }]).jpeg({ quality: 82 }).toBuffer();
   return { preview, width, height };
 }
-export async function storePhoto(id: string, original: Buffer, preview: Buffer) {
+export async function storePhoto(id: string, original: Buffer, preview: Buffer, location: StorageLocation = LOCAL_STORAGE) {
+  storageLocation(id, location);
+  if (location.backend === 's3') return new ObjectPhotoStore().put(location, original, preview);
   const folder = directory(id);
   await mkdir(root, { recursive: true, mode: 0o700 });
   // Claim a new directory atomically. If it already exists, fail outside the
@@ -34,5 +38,29 @@ export async function storePhoto(id: string, original: Buffer, preview: Buffer) 
     await writeFile(path.join(folder, 'preview.jpg'), preview, { flag: 'wx', mode: 0o600 });
   } catch (error) { await removePhoto(id); throw error; }
 }
-export async function removePhoto(id: string) { await rm(directory(id), { recursive: true, force: true }); }
-export async function readPreview(id: string) { return readFile(path.join(directory(id), 'preview.jpg')); }
+export async function removePhoto(id: string, location: StorageLocation = LOCAL_STORAGE) {
+  storageLocation(id, location);
+  if (location.backend === 's3') return new ObjectPhotoStore().remove(location);
+  await rm(directory(id), { recursive: true, force: true });
+}
+export async function readPreview(id: string, location: StorageLocation = LOCAL_STORAGE) {
+  storageLocation(id, location);
+  if (location.backend === 's3') return new ObjectPhotoStore().preview(location);
+  return readFile(path.join(directory(id), 'preview.jpg'));
+}
+export async function assertOriginal(id: string, location: StorageLocation = LOCAL_STORAGE) {
+  storageLocation(id, location);
+  if (location.backend === 's3') return new ObjectPhotoStore().head(location);
+  await stat(path.join(directory(id), 'original'));
+}
+export async function readOriginal(id: string, location: StorageLocation = LOCAL_STORAGE) {
+  storageLocation(id, location);
+  if (location.backend === 's3') return new ObjectPhotoStore().original(location);
+  const handle = await open(path.join(directory(id), 'original'), 'r');
+  try {
+    const size = (await handle.stat()).size;
+    const prefix = Buffer.alloc(8);
+    await handle.read(prefix, 0, 8, 0);
+    return { body: Readable.toWeb(handle.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>, size, type: originalType(prefix) };
+  } catch (error) { await handle.close(); throw error; }
+}

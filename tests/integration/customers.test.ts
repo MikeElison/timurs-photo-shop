@@ -77,7 +77,7 @@ test('accounts require email confirmation; verified history includes past and fu
     assert.equal(history?.orders[0].licence_terms, before.licence_terms); assert.equal(history?.orders[0].amount, before.amount);
     const page = await fetch(base + '/account', { headers: { Cookie: cookie } });
     assert.ok(page.headers.get('cache-control')?.includes('no-store'));
-    const html = await page.text(); assert.ok(html.includes(paidId)); assert.ok(!html.includes(otherId)); assert.ok(!html.includes(pendingId));
+    const html = await page.text(); assert.ok(!html.includes('42.50')); assert.ok(!html.includes('Paid:')); assert.ok(html.includes('View purchased licence')); assert.ok(html.includes(paidId)); assert.ok(!html.includes(otherId)); assert.ok(!html.includes(pendingId));
     assert.equal((await fetch(base + '/admin', { headers: { Cookie: cookie }, redirect: 'manual' })).status, 307, 'Customer session is not an admin session');
     assert.equal((await post('/account/download', { orderId: otherId, email: other }, cookie)).status, 404);
     assert.equal((await post('/account/download', { orderId: pendingId }, cookie)).status, 404);

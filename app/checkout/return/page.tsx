@@ -5,7 +5,7 @@ export default function CheckoutReturn() {
     <p>Payment and download access are confirmed after Stripe’s verified notification arrives. Returning here alone does not confirm payment.</p>
     <p>If payment succeeded, your purchase email will appear in the private local outbox; nothing is sent to your real inbox yet.</p>
     <p>Have an account? Open <Link href="/account">My purchases</Link> using the verified email you entered before checkout. If the purchase is not visible yet, wait a moment and refresh.</p>
-    <p>Checked out as a guest? Use the private link in your purchase email, or <Link href="/purchases/recover">request a fresh purchase-access email</Link>. You can also <Link href="/account/sign-in">create an optional account</Link> with that email to see earlier purchases after verification.</p>
+    <p>Checked out as a guest? Use the private link in your purchase email, or <Link href="/purchases/recover">request a fresh purchase-access email</Link>. You can also <Link href="/account/sign-in">create an account (optional)</Link> with that email to see earlier purchases after verification.</p>
     <Link href="/">Back to the gallery</Link>
   </section>;
 }

@@ -19,8 +19,8 @@ export async function fulfilSession(session: Stripe.Checkout.Session) {
       const token=newToken();
       // Recover uncertain Checkout responses using the verified paid session,
       // even if the creating request failed before it saved the session ID.
-      await client.query("UPDATE orders SET status='paid', stripe_session_id=$3, paid_at=now(), access_hash=$2, access_expires_at=now()+interval '30 days' WHERE id=$1",[order.id,hashToken(token),session.id]);
-      await client.query('INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body) VALUES($1,$2,$3,$4,$5) ON CONFLICT(dedupe_key) DO NOTHING', [randomUUID(),`purchase:${order.id}`,order.email,'Your Timurs test purchase and download',`TEST PURCHASE — no real payment\nOrder: ${order.id}\nPhoto: ${order.photo_title}\nLicence: ${order.licence}\nTerms: ${order.licence_terms}\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\n\nAccess your purchase: ${appOrigin()}/purchases/access?token=${token}\nThis private link works for 30 days in this test environment. It can create fresh download links valid for five minutes. Keep it private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`]);
+      const paid = await client.query("UPDATE orders SET status='paid', stripe_session_id=$3, paid_at=now(), access_hash=$2, access_expires_at=now()+interval '30 days' WHERE id=$1 RETURNING paid_at",[order.id,hashToken(token),session.id]);
+      await client.query('INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body) VALUES($1,$2,$3,$4,$5) ON CONFLICT(dedupe_key) DO NOTHING', [randomUUID(),`purchase:${order.id}`,order.email,'Your Timurs test purchase and download',`TEST PURCHASE — no real payment\nPurchased: ${paid.rows[0].paid_at.toUTCString()}\nOrder: ${order.id}\nPhoto: ${order.photo_title}\nLicence: ${order.licence}\nTerms: ${order.licence_terms}\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\n\nAccess your purchase: ${appOrigin()}/purchases/access?token=${token}\nThis private link works for 30 days in this test environment. It can create fresh download links valid for five minutes. Keep it private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`]);
     }
     await client.query('COMMIT');
   } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
@@ -38,6 +38,6 @@ export async function issueDownload(token: unknown) {
 }
 export async function downloadEntitlement(token: unknown) {
   if(!validToken(token)) return undefined;
-  const result=await db.query("SELECT o.id,o.photo_id FROM download_tokens d JOIN orders o ON o.id=d.order_id WHERE d.token_hash=$1 AND d.expires_at>now() AND o.status='paid'",[hashToken(token)]);
+  const result=await db.query("SELECT o.id,o.photo_id,p.storage FROM download_tokens d JOIN orders o ON o.id=d.order_id JOIN photos p ON p.id=o.photo_id WHERE d.token_hash=$1 AND d.expires_at>now() AND o.status='paid'",[hashToken(token)]);
   return result.rows[0];
 }

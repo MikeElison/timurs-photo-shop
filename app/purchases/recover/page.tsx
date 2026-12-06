@@ -8,6 +8,6 @@ export default async function Recover({ searchParams }: { searchParams: Promise<
     <CustomerAccessForm purpose="recover" label="Email my purchase access"/>
     {message && <p role="status">{message === 'sent' ? 'If purchases are associated with this address, we’ll email you a secure access link. During local testing, check the private local email outbox.' : 'Purchase access is unavailable. Please try again.'}</p>}
     <p>Links expire after 30 minutes. You can request another email later; expiry of an access link does not itself end your purchased download rights.</p>
-    <p><Link href="/account/sign-in">Sign in or create an optional account</Link></p>
+    <p><Link href="/account/sign-in">Sign in or create an account (optional)</Link></p>
   </section>;
 }

@@ -5,11 +5,12 @@ import { db } from '../../lib/db';
 import { requireLocalAdmin } from '../../lib/admin-access';
 import { photoFields, InputError, isPhotoId, uploadFile } from '../../lib/catalog-validation';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
+import { uploadStorage } from '../../lib/object-storage';
 export type ActionState = { message: string; ok?: boolean };
 function failure(error: unknown): ActionState {
   if (error instanceof InputError) return { message: error.message };
-  console.error('Catalogue operation failed:', error);
-  return { message: 'Could not save this photo. Check that npm run db:start has completed, then try again.' };
+  console.error('Catalogue operation failed. Check local database and private storage configuration.');
+  return { message: 'Could not save this photo. Check the database and private storage connection, then try again.' };
 }
 function refresh() { revalidatePath('/'); revalidatePath('/admin'); revalidatePath('/photos/[slug]', 'page'); }
 export async function uploadPhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
@@ -25,12 +26,19 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
       throw new InputError('Could not read this image. Use a valid, single JPEG or PNG of at most 50 megapixels.');
     }
     const id = randomUUID();
-    await storePhoto(id, bytes, processed.preview);
+    const storage = uploadStorage(id);
+    await storePhoto(id, bytes, processed.preview, storage);
     try {
-      await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices) VALUES($1,$2,$3,$4,$5,$6,$7)', [id, fields.title, fields.collection, fields.description, processed.width, processed.height, fields.prices]);
-    } catch (error) { await removePhoto(id); throw error; }
+      await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices,storage) VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [id, fields.title, fields.collection, fields.description, processed.width, processed.height, fields.prices, storage]);
+    } catch (error) {
+      // A lost response is not proof the INSERT failed. Keep the files if we
+      // cannot establish that the database has no row referring to them.
+      const saved = await db.query('SELECT 1 FROM photos WHERE id=$1', [id]).catch(() => undefined);
+      if (saved && !saved.rowCount) await removePhoto(id, storage).catch(() => {});
+      throw error;
+    }
     refresh();
-    return { message: 'Draft saved. Review its preview below, then publish when ready.', ok: true };
+    return { message: 'Draft saved. Open Your collection to review its preview, then publish when ready.', ok: true };
   } catch (error) { return failure(error); }
 }
 export async function updatePhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
