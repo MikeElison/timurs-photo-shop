@@ -1,0 +1,51 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { db } from '../../lib/db';
+import { hashToken, newToken } from '../../lib/security';
+import { prices } from '../../lib/photos';
+
+const { encodeReply } = createRequire(import.meta.url)('next/dist/compiled/react-server-dom-turbopack/client.node');
+const base = 'http://127.0.0.1:3000';
+after(() => db.end());
+
+test('an older photo editor cannot overwrite a newer publication and price', async () => {
+  const id = randomUUID(), email = `revision-${randomUUID()}@example.invalid`, token = newToken();
+  const cookie = `timurs_admin=${token}`;
+  try {
+    await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
+    await db.query("INSERT INTO admin_sessions(token_hash,email,expires_at) VALUES($1,$2,now()+interval '5 minutes')", [hashToken(token), email]);
+    await db.query(`INSERT INTO photos(id,title,collection,description,width,height,prices)
+      VALUES($1,'Revision fixture','Tests','Draft',360,180,$2)`, [id, prices]);
+    const page = await fetch(`${base}/admin`, {headers:{Cookie:cookie}});
+    assert.equal(page.status, 200);
+    assert.ok((await page.text()).includes('name="revision" value="1"'));
+    const manifest = JSON.parse(await readFile('.next/dev/server/server-reference-manifest.json', 'utf8'));
+    const action = Object.keys(manifest.node).find(key => manifest.node[key].exportedName === 'updatePhoto');
+    assert.ok(action);
+    async function save(revision: number, status: string, description: string, amount: string) {
+      const form = new FormData();
+      for (const [name,value] of Object.entries({id,revision:String(revision),title:'Revision fixture',collection:'Tests',description,status})) form.set(name,value);
+      for (const currency of ['GBP','EUR','USD']) for (const licence of ['personal','commercial']) form.set(`${currency}-${licence}`, amount);
+      const response = await fetch(`${base}/admin`, {
+        method:'POST',headers:{Origin:base,Cookie:cookie,'Next-Action':action!},body:await encodeReply([{message:''},form]),
+      });
+      assert.equal(response.status,200);
+      return response.text();
+    }
+    assert.match(await save(1,'published','Published now','2.00'),/Saved and published/);
+    assert.match(await save(1,'draft','Older tab edit','1.00'),/This photo changed since you opened it/);
+    const saved = (await db.query('SELECT revision,published,description,prices FROM photos WHERE id=$1',[id])).rows[0];
+    assert.equal(saved.revision,2);
+    assert.equal(saved.published,true);
+    assert.equal(saved.description,'Published now');
+    assert.equal(saved.prices.GBP.personal,200);
+    assert.match(await save(2,'published','Intentional follow-up edit','2.00'),/Saved and published/);
+    assert.equal((await db.query('SELECT revision FROM photos WHERE id=$1',[id])).rows[0].revision,3);
+  } finally {
+    await db.query('DELETE FROM photos WHERE id=$1',[id]);
+    await db.query('DELETE FROM administrators WHERE email=$1',[email]);
+  }
+});

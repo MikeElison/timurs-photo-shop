@@ -34,7 +34,11 @@ async function cleanup(id: string, email: string) {
   for (const row of mail.rows) await unlink(`.local-data/mail/${row.id}.txt`).catch(() => {});
 }
 function checkoutRequest(id: string, email: string, fields: Record<string, string> = {}, origin = base) {
-  return new Request(`${base}/api/checkout`, { method: 'POST', headers: { host: '127.0.0.1:3000', origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ photoId: id, email, currency: 'GBP', licence: 'personal', ...fields }) });
+  const currency = fields.currency ?? 'GBP', licence = fields.licence ?? 'personal';
+  const expectedAmount = prices[currency as keyof typeof prices]?.[licence as 'personal' | 'commercial'] ?? 1729;
+  return new Request(`${base}/api/checkout`, { method: 'POST', headers: { host: '127.0.0.1:3000', origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
+    photoId: id, email, currency, licence, attemptId: randomUUID(), expectedAmount: String(expectedAmount), ...fields,
+  }) });
 }
 function stripeWithTransport(transport: typeof fetch) {
   return new Stripe('sk_test_synthetic', { httpClient: Stripe.createFetchHttpClient(transport), maxNetworkRetries: 0 });
@@ -87,6 +91,50 @@ test('Checkout SDK request uses all six catalogue prices, ignores submitted amou
     assert.equal((await handleCheckout(checkoutRequest(id, email), () => stripe)).status, 503);
     assert.equal((await db.query("SELECT 1 FROM orders WHERE photo_id=$1 AND status='checkout_failed'", [id])).rowCount, 2);
     assert.equal((await db.query('SELECT 1 FROM email_outbox WHERE recipient=$1', [email])).rowCount, 0);
+  } finally { await cleanup(id, email); }
+});
+
+test('uncertain and concurrent Checkout retries reuse one order and Stripe key, with price and buyer checks', async () => {
+  const { id, email } = await fixture();
+  const attemptId = randomUUID(), sessionId = `cs_test_${randomUUID()}`;
+  const url = 'https://checkout.stripe.com/c/pay/cs_test_retry';
+  const keys = new Set<string>();
+  const payloads = new Set<string>();
+  let lostResponse = true, stripeStatus = 'open';
+  const stripe = stripeWithTransport(async (_url, init) => {
+    if (init?.method === 'POST') {
+      keys.add(new Headers(init.headers).get('idempotency-key')!);
+      payloads.add(String(init.body));
+      if (lostResponse) { lostResponse = false; throw new Error('Synthetic transport failure'); }
+    }
+    return Response.json({ id: sessionId, livemode: false, url, status: stripeStatus, payment_status: 'unpaid' });
+  });
+  const attempt = (fields: Record<string, string> = {}, buyer = email) => handleCheckout(checkoutRequest(id, buyer, { attemptId, ...fields }), () => stripe);
+  try {
+    assert.equal((await attempt({ expectedAmount: '1500' })).status, 409);
+    assert.equal(keys.size, 0);
+    await db.query("UPDATE photos SET prices=jsonb_set(prices,'{GBP,personal}','29') WHERE id=$1", [id]);
+    assert.equal((await attempt({ expectedAmount: '29' })).status, 409);
+    assert.equal(keys.size, 0);
+    assert.equal((await db.query('SELECT 1 FROM orders WHERE photo_id=$1', [id])).rowCount, 0);
+    await db.query('UPDATE photos SET prices=$2 WHERE id=$1', [id, prices]);
+    assert.equal((await attempt()).status, 503);
+    const order = (await db.query('SELECT id, status FROM orders WHERE checkout_attempt_id=$1', [attemptId])).rows[0];
+    assert.equal(order.status, 'checkout_failed');
+    assert.equal((await attempt({}, 'other@example.invalid')).status, 409);
+    assert.equal((await attempt({ licence: 'commercial' })).status, 409);
+    const parallel = await Promise.all([attempt(), attempt()]);
+    for (const response of parallel) { assert.equal(response.status, 200); assert.equal((await response.json()).url, url); }
+    assert.deepEqual([...keys], [`checkout:${order.id}`]);
+    assert.equal(payloads.size, 1);
+    assert.equal((await db.query('SELECT 1 FROM orders WHERE photo_id=$1', [id])).rowCount, 1);
+    assert.equal((await db.query('SELECT status,stripe_session_id FROM orders WHERE id=$1', [order.id])).rows[0].stripe_session_id, sessionId);
+    assert.equal((await attempt()).status, 200);
+    stripeStatus = 'complete';
+    assert.deepEqual((await attempt()).status, 409);
+    stripeStatus = 'expired';
+    assert.equal((await (await attempt()).json()).startNewAttempt, true);
+    assert.equal(keys.size, 1);
   } finally { await cleanup(id, email); }
 });
 

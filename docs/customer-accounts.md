@@ -112,10 +112,10 @@ waiting or alteration of real customer orders is needed.
   policies remain future work.
 - Verification/session token tables store hashes. Plaintext verification links
   necessarily exist in private email messages. Keep the local outbox private.
-- New verification tokens use URL fragments, which are not sent in HTTP request
-  URLs, and the browser clears the fragment after reading it. Do not share links
-  or screenshots containing them. Existing purchase/download URLs still contain
-  bearer credentials; development request logs must remain private.
+- New verification and purchase-access emails put the token in a URL fragment.
+  The browser clears the fragment and submits the token in a POST body. The
+  development server omits legacy credential URLs and short-lived download paths
+  from request logging. Keep private links and existing logs private.
 - Cookies are HttpOnly and SameSite=Strict. Secure cookies require HTTPS in the
   later production implementation; these HTTP local routes cannot be deployed.
 - Shared request limits cover registration, sign-in, and guest recovery: one

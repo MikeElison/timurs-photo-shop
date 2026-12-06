@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { parsePrice, photoFields, isPhotoId, uploadFile } from '../lib/catalog-validation';
+import { MIN_SALE_PRICE, parsePrice, photoFields, isPhotoId, uploadFile } from '../lib/catalog-validation';
 import { makePreview } from '../lib/photo-storage';
 import { currencies } from '../lib/photos';
 
@@ -18,6 +18,19 @@ test('all currencies and both licences are required; text is bounded', () => {
   assert.equal(photoFields(data).title, 'Test photo');
   data.delete('USD-commercial'); assert.throws(() => photoFields(data));
   data.set('USD-commercial', '1'); data.set('title', 'x'.repeat(121)); assert.throws(() => photoFields(data));
+});
+test('each licence price must meet its currency floor', () => {
+  const data = new FormData();
+  data.set('title', 'Price floor'); data.set('collection', 'Tests'); data.set('description', 'Disposable form');
+  for (const currency of currencies) for (const kind of ['personal', 'commercial']) {
+    data.set(`${currency}-${kind}`, (MIN_SALE_PRICE[currency] / 100).toFixed(2));
+  }
+  for (const currency of currencies) {
+    assert.equal(photoFields(data).prices[currency].personal, MIN_SALE_PRICE[currency]);
+    data.set(`${currency}-commercial`, ((MIN_SALE_PRICE[currency] - 1) / 100).toFixed(2));
+    assert.throws(() => photoFields(data), new RegExp(`Commercial \\(${currency}\\): enter at least`));
+    data.set(`${currency}-commercial`, (MIN_SALE_PRICE[currency] / 100).toFixed(2));
+  }
 });
 test('file identifiers cannot contain paths', () => {
   assert.equal(isPhotoId('02f63074-2c30-42ae-bf91-1b82d4361256'), true);

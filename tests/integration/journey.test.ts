@@ -45,6 +45,7 @@ test('admin links are allowlisted, single-use, expiring; sessions protect pages 
   await db.query('INSERT INTO administrators(email) VALUES($1)',[email]);
   await requestAdminLogin(email);
   const messages=await db.query('SELECT id,body FROM email_outbox WHERE recipient=$1',[email]);mailIds.push(...messages.rows.map(row=>row.id));
+  assert.match(messages.rows[0].body, /\/admin\/sign-in#token=/);
   const token=messages.rows[0].body.match(/token=([a-f0-9]{64})/)[1];
   const before=await fetch(`${base}/admin/sign-in?token=${token}`);assert.equal(before.status,200);
   const confirmations=await Promise.all([redeemAdminLogin(token),redeemAdminLogin(token)]);assert.equal(confirmations.filter(Boolean).length,1);
@@ -78,11 +79,16 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
   const messages=await db.query('SELECT id,body FROM email_outbox WHERE recipient=$1',[email]);assert.equal(messages.rowCount,1);mailId=messages.rows[0].id;
   const token=messages.rows[0].body.match(/token=([a-f0-9]{64})/)[1];
   assert.match(messages.rows[0].body, /Purchased: .+ GMT/);
+  assert.match(messages.rows[0].body, /\/purchases\/access#token=/);
   await deliverOutbox();await deliverOutbox();
   const localMail=await readFile(path.join('.local-data/mail',`${mailId}.txt`),'utf8');
   assert.ok(localMail.includes(token));assert.match(localMail,/\nDate: .+ GMT\n/);
   await db.query("UPDATE photos SET title='Changed title',prices='{}'::jsonb WHERE id=$1",[photoId]);
   const order=await purchaseByToken(token);assert.equal(order.photo_title,'Original title snapshot');assert.equal(order.amount,1729);assert.equal(order.licence_terms,'Original licence snapshot');
+  const details = (origin = base) => fetch(`${base}/purchases/access/details`, {method:'POST',headers:{Origin:origin},body:new URLSearchParams({token})});
+  const receipt = await details();assert.equal(receipt.status,200);assert.equal(receipt.headers.get('cache-control'),'private, no-store');assert.deepEqual(await receipt.json(),order);
+  assert.equal((await details('https://example.invalid')).status,403);
+  assert.ok((await (await fetch(`${base}/purchases/access?token=${token}`)).text()).includes('Original title snapshot'));
   const download=await issueDownload(token);assert.ok(download);assert.ok(await downloadEntitlement(download));
   const response=await fetch(`${base}/downloads/${download}`);assert.equal(response.status,200,response.status===200?'':await response.clone().text());assert.equal(response.headers.get('cache-control'),'private, no-store');assert.ok(response.headers.get('content-disposition')?.startsWith('attachment;'));assert.deepEqual(Buffer.from(await response.arrayBuffer()),original);
   assert.equal((await fetch(`${base}/downloads/${newToken()}`)).status,404);
@@ -90,5 +96,6 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
   const again=await issueDownload(token);assert.ok(again);assert.notEqual(again,download);
   await db.query("UPDATE orders SET status='pending' WHERE id=$1",[orderId]);assert.equal(await downloadEntitlement(again),undefined);assert.equal(await purchaseByToken(token),undefined);
   await db.query("UPDATE orders SET status='paid',access_expires_at=now()-interval '1 second' WHERE id=$1",[orderId]);assert.equal(await issueDownload(token),undefined);assert.equal(await purchaseByToken(token),undefined);
+  assert.equal((await details()).status,404);
  }finally{await db.query('DELETE FROM email_outbox WHERE recipient=$1',[email]);await db.query('DELETE FROM download_tokens WHERE order_id=$1',[orderId]);await db.query('DELETE FROM orders WHERE id=$1',[orderId]);await db.query('DELETE FROM photos WHERE id=$1',[photoId]);await removePhoto(photoId);if(mailId)await unlink(path.join('.local-data/mail',`${mailId}.txt`)).catch(()=>{});}
 });

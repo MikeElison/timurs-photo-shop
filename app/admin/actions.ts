@@ -6,7 +6,7 @@ import { requireLocalAdmin } from '../../lib/admin-access';
 import { photoFields, InputError, isPhotoId, uploadFile } from '../../lib/catalog-validation';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
 import { uploadStorage } from '../../lib/object-storage';
-export type ActionState = { message: string; ok?: boolean };
+export type ActionState = { message: string; ok?: boolean; revision?: number; conflict?: boolean };
 function failure(error: unknown): ActionState {
   if (error instanceof InputError) return { message: error.message };
   console.error('Catalogue operation failed. Check local database and private storage configuration.');
@@ -46,12 +46,21 @@ export async function updatePhoto(_previous: ActionState, form: FormData): Promi
   try {
     const id = form.get('id');
     if (typeof id !== 'string' || !isPhotoId(id)) throw new InputError('Invalid photo identifier.');
+    const revision = form.get('revision');
+    if (typeof revision !== 'string' || !/^[1-9][0-9]{0,9}$/.test(revision) || Number(revision) > 2147483647) {
+      return { message: 'Reload the collection to edit this photo.', conflict: true };
+    }
     const fields = photoFields(form);
     const status = form.get('status');
     if (status !== 'published' && status !== 'draft') throw new InputError('Choose Draft or Published.');
-    const result = await db.query('UPDATE photos SET title=$2, collection=$3, description=$4, prices=$5, published=$6 WHERE id=$1', [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published']);
-    if (!result.rowCount) throw new InputError('This photo no longer exists.');
+    const result = await db.query<{ revision: number }>(`UPDATE photos
+      SET title=$2, collection=$3, description=$4, prices=$5, published=$6, revision=revision+1
+      WHERE id=$1 AND revision=$7 RETURNING revision`,
+      [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision)]);
+    if (!result.rowCount) {
+      return { message: 'This photo changed since you opened it or is no longer available. Copy any edits you want to keep, then reload the collection.', conflict: true };
+    }
     refresh();
-    return { message: status === 'published' ? 'Saved and published to the gallery.' : 'Saved as a draft; hidden from the gallery.', ok: true };
+    return { message: status === 'published' ? 'Saved and published to the gallery.' : 'Saved as a draft; hidden from the gallery.', ok: true, revision: result.rows[0].revision };
   } catch (error) { return failure(error); }
 }
