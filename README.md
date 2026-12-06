@@ -4,6 +4,8 @@ A local Next.js/TypeScript prototype with a gallery, photo-details pages, and si
 
 See **[Local sign-in and test purchases](docs/test-purchases.md)** for the new milestone, first sign-in, and Stripe setup.
 
+For Stripe sandbox setup, save the test API key privately in `.env.local`, then keep `npm run stripe:listen` running in a separate terminal. It uses the same sandbox key as the app and saves the webhook signing secret privately. `npm run stripe:check` checks local configuration without printing credentials; add `-- --online` for a read-only API-key check. Automated tests use an isolated Stripe transport; a real sandbox Checkout/webhook journey is also required for each new sandbox. See the linked guide for setup, the six currency/licence scenarios, and switching to Timurs's sandbox later.
+
 See **[Customer accounts and guest access](docs/customer-accounts.md)** for registration, purchase history, linking earlier guest purchases after email verification, and requesting fresh access emails without registering.
 
 ## Run on your Mac

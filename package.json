@@ -13,6 +13,8 @@
     "test:uploads:http": "node --conditions=react-server --import tsx scripts/check-upload-http.mjs",
     "admin:add": "node scripts/admin-add.mjs",
     "mail:flush": "node --conditions=react-server --import tsx scripts/mail-flush.ts",
+    "stripe:check": "node scripts/check-stripe.mjs",
+    "stripe:listen": "node scripts/stripe-listen.mjs",
     "test:integration": "node --conditions=react-server --import tsx --test --test-concurrency=1 tests/integration/*.test.ts"
   },
   "type": "module",

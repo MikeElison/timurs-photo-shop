@@ -2,7 +2,7 @@
 
 Prepared 29 October 2026. Use the checkboxes as a meeting agenda. Account access and product decisions can be completed together; verification, professional advice, and production engineering may require follow-up.
 
-Current position: gallery, photo administration, administrator sign-in, currency suggestions, and a local test purchase/download implementation exist. Actual Stripe test Checkout still needs account configuration and end-to-end testing. Emails currently stay in a private local outbox. The app is not deployed and does not accept real payments. Customer accounts and purchase history remain to be implemented.
+Current position (updated 6 December 2026): gallery, photo administration, administrator sign-in, currency suggestions, local test purchase/download handling, optional verified customer accounts, guest recovery and purchase history exist. Actual hosted Stripe sandbox Checkout has now been verified in Michael's sandbox for all six currency/licence combinations, card authentication, signed-webhook fulfilment, local email and secure downloads. Timurs's own sandbox still needs account setup and equivalent verification after access is granted. Emails currently stay in a private local outbox. The app is not deployed and does not accept real payments.
 
 Do not put passwords, API keys, bank details, identity documents, or recovery codes into this checklist, GitHub, or chat. Record only decisions and whether access has been granted. Timurs should enter verification and banking details directly into the provider's own service.
 

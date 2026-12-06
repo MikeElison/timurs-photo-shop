@@ -26,7 +26,7 @@ Signed-in administration now has **Orders**, **Email outbox**, and **Sign out** 
 
 ## 2. Create your Stripe test environment
 
-Create/sign in to your [Stripe account](https://dashboard.stripe.com/) and use a **sandbox/test environment**. Obtain its secret API key; it starts with `sk_test_`. Add it to the ignored `.env.local`, never to source code or chat:
+You can use Michael's own Stripe sandbox now, before Timurs creates his account. Create/sign in to your [Stripe account](https://dashboard.stripe.com/), open the account picker, choose **Sandboxes**, and create a general sandbox called **Timurs shop development**. This is isolated test data: no live payment or bank payout setup is required for this milestone. Obtain that sandbox's standard secret API key from its API keys page; it starts with `sk_test_`. Add it to the ignored `.env.local`, never to source code or chat:
 
 ```dotenv
 LOCAL_CATALOG=1
@@ -37,14 +37,47 @@ STRIPE_WEBHOOK_SECRET=whsec_your_actual_listener_secret
 
 The webhook secret comes from the listener in the next step. Preserve your existing `.env.local` settings. No publishable key is needed for this hosted Checkout integration.
 
-Install the [official Stripe CLI](https://docs.stripe.com/stripe-cli) following its installation instructions. Authenticate it to the same test environment, then keep this running in a separate terminal:
+The official Stripe CLI 1.51.1 was installed on this Mac during this milestone. On another Mac with Homebrew, install it using `brew install stripe`. See the [official installation options](https://github.com/stripe/stripe-cli#installation).
+
+### Recommended local listener
+
+After saving `STRIPE_SECRET_KEY`, run this in a separate terminal and leave it running:
+
+```sh
+npm run stripe:listen
+```
+
+The helper uses the same sandbox key as the app, so a separate CLI login is not needed. It forwards only the two supported Checkout events to the loopback `APP_URL`, stores CLI configuration privately under `.local-data/stripe-cli/`, and saves the listener's signing secret into `.env.local` without printing either secret. It preserves other environment settings. Restart `npm run dev` after the first connection, then run `npm run stripe:check -- --online`. Keep both terminals running during purchases. Ctrl+C stops the listener; start it again for your next testing session. A missing/disconnected listener prevents new payments from being fulfilled until a valid event is delivered.
+
+### Alternative: manual CLI login and listener
+
+For CLI versions newer than 1.50.0, the account's Administrator or IAM Admin must first enable CLI access in the selected environment: **Settings → Team and security → MCP and CLI access**. Then authenticate:
 
 ```sh
 stripe login
+stripe login list
+```
+
+Approve the browser pairing request yourself, selecting the intended sandbox. Use `stripe switch` if the CLI has selected a different account/environment. Your local `STRIPE_SECRET_KEY` and the listener must refer to **the same sandbox**. Do not enable live access for this milestone and do not add `--live` to commands. See [Stripe CLI login](https://docs.stripe.com/cli/login).
+
+Keep this running in a separate terminal:
+
+```sh
 stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded --forward-to http://127.0.0.1:3000/api/stripe/webhook
 ```
 
-Copy the listener's `whsec_…` secret into `.env.local`, then restart Next.js. A freshly started listener may use a different secret. Without both keys configured, the site explains that test checkout is unavailable. Do not use `sk_live_` keys; this application deliberately rejects them.
+Copy the listener's `whsec_…` secret into `.env.local`, then restart Next.js (Ctrl+C, then `npm run dev`). Use the secret displayed by this listener, not a Dashboard webhook endpoint's secret. Stripe documents that listener secrets persist across restarts, but check the displayed value when changing CLI accounts or configuration. No public webhook endpoint or tunnel is needed locally. See [Stripe's local listener](https://docs.stripe.com/cli/listen).
+
+Check setup without printing credentials:
+
+```sh
+npm run stripe:check
+npm run stripe:check -- --online
+```
+
+The first command checks the local origin, test-key format, signing-secret format, and CLI installation. The optional online check makes a read-only Stripe test-balance request to verify that Stripe accepts the API key. Missing settings make the command exit with code 1. Neither check proves that the listener is connected or that a purchase works; complete the journey below. The checker never prints key values or SDK exception details.
+
+Without both keys configured, the site explains that test checkout is unavailable. This implementation accepts standard `sk_test_` keys, not `sk_live_`, restricted `rk_test_`, or temporary claimable-sandbox `rkcs_test_` keys. Use the standard key from your own general sandbox for these instructions. Never put a key in a `NEXT_PUBLIC_` variable.
 
 ## 3. Exercise the full journey
 
@@ -55,8 +88,25 @@ Copy the listener's `whsec_…` secret into `.env.local`, then restart Next.js. 
 5. In administration, inspect **Orders** and **Email outbox**. A paid order has one purchase email. The email file also appears in `.local-data/mail/`.
 6. Copy the private purchase-access URL from that email into the browser. It displays the recorded price, currency, and test licence terms. **Download original** creates a five-minute download URL and streams the exact original file.
 7. Use the purchase-access email link again to generate another download URL. Try a random or expired download token and confirm it fails. Return the photo to draft: a previously paid purchase should still work.
+8. For account history, create and verify an optional account using the same email entered in the shop's purchase form. **My purchases** must show earlier guest purchases and allow repeat downloads. Another verified address must not see them. The return page links to both account history and guest recovery.
+
+Repeat successful Checkout for personal and commercial licences in GBP, EUR, and USD. Compare the amount shown by Stripe with the saved catalogue price and the order snapshot; changing the catalogue later must not change the purchased terms/price.
+
+Also check these Stripe scenarios:
+
+- **Declined card:** `4000 0000 0000 0002`. The failed attempt must not produce paid access or a purchase email. Retry with a documented successful test card if desired.
+- **3-D Secure:** `4000 0025 0000 3155`. Complete the test authentication challenge; only a verified paid session grants access. See [Stripe's test card scenarios](https://docs.stripe.com/testing).
+- **Cancel:** use Checkout's return/back link before paying. The order stays unpaid and grants no access. Pending records are expected; order expiry/housekeeping is separate launch work.
+- **Repeated notification:** after a successful purchase, replay that Checkout event using Stripe's available event tools; the order and purchase-email count must remain unchanged. Automated regressions also cover repeated/concurrent notifications.
+- **Listener stopped:** no purchase is fulfilled until a valid notification is received. Restart the listener and explicitly replay the event if needed; do not assume the CLI replays events missed while disconnected. Use the Checkout session created by this shop, rather than a generic `stripe trigger` fixture with no matching order.
+
+Record which sandbox and scenarios were checked, without copying credentials or private access URLs into the record.
 
 Email delivery is local only; nothing reaches the buyer's real inbox yet. Access links are bearer credentials: anyone with a link can use it until expiry. Purchase-access links last 30 days and generated download links five minutes for this test milestone; these are provisional test policies, not final shop terms. Final licence wording is still pending and all recorded licences are clearly marked TEST.
+
+## Later: switch to Timurs's account
+
+Timurs owns his Stripe account and invites Michael's existing Stripe login to its sandbox. This does not link Michael's separate merchant account to his. Switch the CLI to Timurs's sandbox, replace the local API key and listener signing secret privately, restart Next.js, and rerun the setup check and the purchase matrix. Test data and keys are isolated between sandboxes; do not migrate Michael's test orders into production. Current Checkout creates inline prices, so it does not depend on Product/Price IDs from Michael's account. Live keys, activation, tax/consent policies, refunds/disputes and production webhooks require a later launch milestone.
 
 ## Implementation and failure recovery
 
@@ -83,4 +133,19 @@ npm run build
 npm run typecheck
 ```
 
-Integration tests use disposable database rows, synthetic Stripe sessions, generated images, and a test admin session, then clean them up. They test the actual sign-in cookie/logout and download HTTP handlers. Synthetic sessions test our fulfilment logic; they do **not** prove that an actual Stripe Checkout payment/webhook works. Run the full journey above after configuring a real Stripe test account.
+Integration tests use disposable database rows, synthetic Stripe sessions, generated images, and a test admin session, then clean them up. They test the actual sign-in cookie/logout and download HTTP handlers. `tests/integration/stripe-http.test.ts` additionally exercises the Checkout and webhook request handlers using the real Stripe SDK with an isolated fake HTTP transport: all six price combinations, server-authoritative amounts, snapshots, idempotency keys, invalid input, draft exclusion, API failures, raw signatures, stale/tampered/live/oversized events, retrieved payment facts, and concurrent fulfilment. This makes no requests to Stripe and does **not** prove that an actual Stripe Checkout payment/webhook works. Run the full journey above after configuring a real Stripe test account.
+
+### Sandbox verification — 6 December 2026
+
+Verified in Michael's **Timurs shop development** sandbox using a generated, clearly labelled disposable illustration:
+
+- Seven actual hosted Checkout payments: personal and commercial in each of GBP/EUR/USD, plus a successful test 3-D Secure challenge. Catalogue, Stripe session and paid order amounts/currencies matched.
+- Stripe CLI delivered actual completion events to the local webhook with HTTP 200; seven paid orders produced exactly seven local purchase emails.
+- A declined card and an abandoned/back-link Checkout attempt stayed unpaid, with no purchase email or download entitlement. Their open Checkout sessions were expired after the checks.
+- A genuine Stripe event was retrieved, signed locally with the listener secret, and posted twice concurrently to the actual HTTP endpoint. No duplicate purchase email appeared. Altering the body while retaining the signature returned HTTP 400. This is a local replay check, not a claim that Dashboard delivery retries were exercised.
+- Downloaded bytes matched the original upload, including after returning the photo to draft. Guest email recovery showed the paid history without creating an account.
+- Later registration with the verified matching email exposed all seven earlier paid guest purchases and allowed repeat downloads. Another verified account could neither see nor download them; logout revoked the account session.
+
+The disposable local photo, orders, accounts, sessions and outbox emails were removed after verification. Completed test payments remain in Stripe's sandbox history. No live payment or internet email delivery was enabled. Automated verification also passed: 26 unit tests, 10 integration tests, production build, TypeScript and local HTTP checks.
+
+For your own manual purchase, use a published upload and your own account's verified email. Keep `npm run dev` and `npm run stripe:listen` running in separate terminals. Your purchase email appears in the protected local outbox, not Gmail. Repeat the sandbox journey when changing Stripe accounts or moving to staging.

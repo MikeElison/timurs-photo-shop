@@ -1,3 +1,11 @@
 import Link from 'next/link';
-export const metadata={title:'Test checkout return | Timurs'};
-export default function CheckoutReturn(){return <section className="intro"><h1>Check your purchase email</h1><p>This is a test checkout. Payment and download access are confirmed by the server after Stripe’s verified notification arrives.</p><p>Returning here alone does not mark an order paid. The local purchase email contains your private access link.</p><Link href="/">Back to the gallery</Link></section>;}
+export const metadata = { title: 'Test checkout return | Timurs Photography' };
+export default function CheckoutReturn() {
+  return <section className="intro"><h1>Stripe test checkout returned</h1>
+    <p>Payment and download access are confirmed after Stripe’s verified notification arrives. Returning here alone does not confirm payment.</p>
+    <p>If payment succeeded, your purchase email will appear in the private local outbox; nothing is sent to your real inbox yet.</p>
+    <p>Have an account? Open <Link href="/account">My purchases</Link> using the verified email you entered before checkout. If the purchase is not visible yet, wait a moment and refresh.</p>
+    <p>Checked out as a guest? Use the private link in your purchase email, or <Link href="/purchases/recover">request a fresh purchase-access email</Link>. You can also <Link href="/account/sign-in">create an optional account</Link> with that email to see earlier purchases after verification.</p>
+    <Link href="/">Back to the gallery</Link>
+  </section>;
+}
