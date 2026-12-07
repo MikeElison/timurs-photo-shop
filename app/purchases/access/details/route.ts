@@ -1,9 +1,9 @@
 import { smallForm } from '../../../../lib/http-form';
 import { purchaseByToken } from '../../../../lib/orders';
-import { isLocalRuntime, localHeaders } from '../../../../lib/security';
+import { isShopRuntime, shopHeaders } from '../../../../lib/security';
 
 export async function POST(request: Request) {
-  if (!isLocalRuntime() || !localHeaders(request.headers, true)) return new Response(null, { status: 403 });
+  if (!isShopRuntime() || !shopHeaders(request.headers, true)) return new Response(null, { status: 403 });
   const headers = { 'Cache-Control': 'private, no-store' };
   let form;
   try { form = await smallForm(request); }

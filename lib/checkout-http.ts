@@ -5,7 +5,7 @@ import { db } from './db';
 import { findUploaded } from './catalog';
 import { isPhotoId, isSalePrice } from './catalog-validation';
 import { stripeClient } from './stripe';
-import { appOrigin, isLocalRuntime, localHeaders, normalizeEmail, TEST_LICENCES } from './security';
+import { appOrigin, isShopRuntime, shopHeaders, normalizeEmail, TEST_LICENCES } from './security';
 import { customerIdentity, CUSTOMER_COOKIE } from './customers';
 import { currencies, money, type Currency } from './photos';
 
@@ -28,7 +28,7 @@ function priceChanged(amount: number, currency: Currency) {
 }
 
 export async function handleCheckout(request: Request, client = stripeClient) {
-  if (!isLocalRuntime() || !localHeaders(request.headers, true)) return errorResponse('Local same-origin request required.', 403);
+  if (!isShopRuntime() || !shopHeaders(request.headers, true)) return errorResponse('A same-origin shop request is required.', 403);
   if (Number(request.headers.get('content-length') ?? 0) > 8192) return new Response(null, { status: 413 });
   let form: FormData;
   try { form = await smallForm(request); }

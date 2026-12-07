@@ -1,9 +1,9 @@
-import { requireLocalAdmin } from '../../../../../lib/admin-access';
+import { requireAdmin } from '../../../../../lib/admin-access';
 import { isPhotoId } from '../../../../../lib/catalog-validation';
 import { db } from '../../../../../lib/db';
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  await requireLocalAdmin();
+  await requireAdmin();
   const { id } = await params;
   if (!isPhotoId(id)) return new Response(null, { status: 404 });
   const { rows } = await db.query('SELECT receipt_pdf,receipt_order_id FROM email_outbox WHERE id=$1', [id]);

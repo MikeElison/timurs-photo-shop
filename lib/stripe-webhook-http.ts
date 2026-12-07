@@ -1,9 +1,10 @@
 import { stripeClient } from './stripe';
-import { isLocalRuntime } from './security';
+import { appOrigin, isShopRuntime, isStagingRuntime } from './security';
 import { fulfilSession } from './orders';
 
 export async function handleStripeWebhook(request: Request, client = stripeClient, secret = process.env.STRIPE_WEBHOOK_SECRET) {
-  if (!isLocalRuntime()) return new Response(null, { status: 404 });
+  if (!isShopRuntime()) return new Response(null, { status: 404 });
+  if (isStagingRuntime() && request.headers.get('host') !== new URL(appOrigin()).host) return new Response(null, { status: 404 });
   let stripe;
   try { stripe = client(); } catch { return new Response('Stripe test configuration missing.', { status: 503 }); }
   if (!secret) return new Response('Stripe test configuration missing.', { status: 503 });

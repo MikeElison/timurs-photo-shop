@@ -1,7 +1,8 @@
 import Link from 'next/link';
-import { requireLocalAdmin } from '../../../lib/admin-access';
+import { requireAdmin } from '../../../lib/admin-access';
 import { db } from '../../../lib/db';
 import { mailAttentionCount, mailNeedsAttention, retryableMail } from '../../../lib/mail-status';
+import { isStagingRuntime } from '../../../lib/security';
 import { pageOf, parsePage } from '../../../lib/pagination';
 import Pagination from '../../../components/Pagination';
 
@@ -29,7 +30,7 @@ const notices = new Map([
 ]);
 
 export default async function Mail({ searchParams }: { searchParams: Promise<{ page?: string; notice?: string }> }) {
-  await requireLocalAdmin();
+  await requireAdmin();
   const params = await searchParams;
   const notice = params.notice && notices.get(params.notice);
   const page = parsePage(params.page), size = 25;
@@ -60,7 +61,7 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
     {messages.items.map(message => {
       const failed = !message.delivered_at && message.failed_at;
       const state = failed ? (message.needs_attention ? 'Needs attention' : 'Warning dismissed') : message.delivered_at
-        ? message.transport === 'local' ? 'Saved locally' : 'Accepted by email provider'
+        ? message.transport === 'local' ? (isStagingRuntime() ? 'Saved in test outbox' : 'Saved locally') : 'Accepted by email provider'
         : message.processing ? 'Sending' : message.attempts ? 'Waiting for retry' : 'Queued';
       const canRetry = failed && message.can_retry && (message.transport === 'local' || process.env.MAIL_TRANSPORT === 'resend');
       return <article className={`catalogue-message${message.needs_attention ? ' mail-attention' : ''}`} key={message.id}>

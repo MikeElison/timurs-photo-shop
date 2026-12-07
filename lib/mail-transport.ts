@@ -34,6 +34,7 @@ async function writePrivateFile(file: string, contents: string | Buffer) {
 export async function sendMail(message: MailMessage, fetcher = fetch): Promise<string | null> {
   const filename = message.receipt_order_id ? receiptFilename(message.receipt_order_id) : undefined;
   if (message.transport === 'local') {
+    if (process.env.STAGING_MODE === '1') return null; // The private PostgreSQL outbox already retains the message.
     const folder = path.join(process.cwd(), '.local-data', 'mail');
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const attachment = filename && message.receipt_pdf ? `${message.id}.pdf` : undefined;

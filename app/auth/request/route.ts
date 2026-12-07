@@ -1,8 +1,8 @@
 import { smallForm } from '../../../lib/http-form';
 import { requestAdminLogin } from '../../../lib/auth';
-import { normalizeEmail, isLocalRuntime, localHeaders, appOrigin } from '../../../lib/security';
+import { normalizeEmail, isShopRuntime, shopHeaders, appOrigin } from '../../../lib/security';
 export async function POST(request: Request) {
-  if (!isLocalRuntime() || !localHeaders(request.headers, true)) return new Response(null,{status:403});
+  if (!isShopRuntime() || !shopHeaders(request.headers, true)) return new Response(null,{status:403});
   if (Number(request.headers.get('content-length') ?? 0) > 4096) return new Response(null,{status:413});
   try {
     const form = await smallForm(request);

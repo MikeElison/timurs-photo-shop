@@ -1,9 +1,9 @@
 import { cookies } from 'next/headers';
 import { CUSTOMER_COOKIE, customerDownload } from '../../../lib/customers';
 import { smallForm } from '../../../lib/http-form';
-import { appOrigin, isLocalRuntime, localHeaders } from '../../../lib/security';
+import { appOrigin, isShopRuntime, shopHeaders } from '../../../lib/security';
 export async function POST(request: Request) {
-  if (!isLocalRuntime() || !localHeaders(request.headers, true)) return new Response(null, { status: 403 });
+  if (!isShopRuntime() || !shopHeaders(request.headers, true)) return new Response(null, { status: 403 });
   let token;
   try { token = await customerDownload((await cookies()).get(CUSTOMER_COOKIE)?.value, (await smallForm(request)).get('orderId')); }
   catch { return new Response('Invalid download request.', { status: 400 }); }

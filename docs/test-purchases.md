@@ -169,3 +169,27 @@ The worker waits 15 seconds, 45 seconds, two minutes, then four minutes after su
 4. Set `MAIL_TRANSPORT=local` and restart both processes when you want local-only email again. Only newly queued messages for the matching test address use Resend. Other addresses and previously queued local emails stay in the private outbox.
 
 **Accepted by email provider** means Resend acknowledged the API request. Check the inbox for delivery and open the test links on the Mac running the app. Bounce handling, a verified shop sender domain, and production monitoring are separate launch work.
+
+## Private staging
+
+Staging is a hosted test copy. It takes Stripe sandbox payments and keeps the site behind a shared access password. The browser prompts for username `staging` and the password. This opens the test shop. Signing in to administration still requires its separate allowlisted email link. Use a fresh database, a separate private S3 bucket, and disposable sample photographs.
+
+### Hosting setup
+
+Use a Node.js 24 host with an HTTPS web service, a continuously running worker, and PostgreSQL with verifiable TLS. Configure the host to redirect HTTP to HTTPS, use its assigned hostname as the request Host, and keep the app's internal port off the public network. The web service must support upload bodies of at least 23,068,672 bytes. Use a TCP health probe for the app port if your platform supports it. Keep staging logs private and avoid logging Authorization headers, email-link requests, and download paths.
+
+Enter the following in the host's private service settings. Give the web service and worker the same staging origin and database.
+
+- `STAGING_MODE=1` and `APP_URL` set to the host's HTTPS origin, with no path. Generate an access password with `openssl rand -hex 32` and set `STAGING_ACCESS_PASSWORD`.
+- `DATABASE_URL` for the separate staging database. The app verifies the database certificate and hostname. Use the fully qualified database hostname and a trusted certificate. For a private CA, supply its PEM as `DATABASE_CA_CERT`.
+- `PHOTO_STORAGE=s3`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`. Scope the credentials to the staging bucket and keep S3 Block Public Access enabled. Leave `S3_ENDPOINT` unset for AWS.
+- `STRIPE_SECRET_KEY` from your Stripe sandbox and `STRIPE_WEBHOOK_SECRET` from the staging endpoint described below.
+- `MAIL_TRANSPORT=resend`, `MAIL_TEST_RECIPIENT`, and `RESEND_API_KEY`. For this milestone, only the specified development inbox receives real mail. Other messages go to the private PostgreSQL outbox. The default sender works with the inbox registered with Resend.
+
+Build the web service with `npm ci && npm run build` using those environment settings. Run `npm run db:migrate:staging` as a release step before starting the service. Use `npm run start:staging` as the web start command and `npm run mail:worker` as the worker command. Authorise your configured inbox once with `npm run admin:add:staging -- your-test-inbox@example.com` in the hosting environment.
+
+In your Stripe sandbox, register an HTTPS snapshot webhook at `APP_URL` followed by `/api/stripe/webhook`. Subscribe to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Store this endpoint's signing secret in the hosting settings. Stripe calls this endpoint without the browser password and must pass signature verification. [Stripe webhook setup](https://docs.stripe.com/webhooks)
+
+### Verify on the host
+
+Run `npm run staging:check:http` from an environment that has the staging settings. It checks the password gate, admin boundary, same-origin protection, and webhook signatures. It submits a signed event type the shop ignores, so it creates no order. Then upload a disposable sample photo, verify the draft is private, publish it, and make a sandbox purchase. Confirm you receive the PDF and can download the exact original. Test guest recovery and purchase history using the same verified address. Repeat from a second browser session and verify the hosting worker continues processing when your Mac is offline.

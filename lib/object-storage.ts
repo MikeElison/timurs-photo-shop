@@ -7,6 +7,9 @@ export type StorageLocation = { backend: 'local' } | { backend: 's3'; bucket: st
 export const LOCAL_STORAGE: StorageLocation = { backend: 'local' };
 export function storageLocation(id: string, value: StorageLocation = LOCAL_STORAGE): StorageLocation {
   if (!isPhotoId(id)) throw new Error('Invalid photo identifier.');
+  if (process.env.STAGING_MODE === '1' && (value?.backend !== 's3' || value.bucket !== process.env.S3_BUCKET)) {
+    throw new Error('Staging requires objects in its configured private bucket.');
+  }
   if (value?.backend === 'local') return value;
   if (value?.backend !== 's3' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value.bucket) || !value.prefix.startsWith(`photos/${id}/`) || !isPhotoId(value.prefix.slice(`photos/${id}/`.length))) throw new Error('Invalid photo storage location.');
   return value;
@@ -22,7 +25,8 @@ export function objectClient() {
   const endpoint = process.env.S3_ENDPOINT;
   if (endpoint) {
     const url = new URL(endpoint);
-    if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Use a secure S3 API endpoint.');
+    const localEndpoint = process.env.STAGING_MODE !== '1' && url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+    if ((url.protocol !== 'https:' && !localEndpoint) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Use a secure S3 API endpoint.');
   }
   if (!process.env.S3_REGION || !process.env.S3_ACCESS_KEY_ID || !process.env.S3_SECRET_ACCESS_KEY) throw new Error('Configure private S3 credentials and region.');
   const identity = JSON.stringify([endpoint, process.env.S3_REGION, process.env.S3_ACCESS_KEY_ID, process.env.S3_SECRET_ACCESS_KEY, process.env.S3_SESSION_TOKEN]);

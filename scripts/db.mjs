@@ -1,8 +1,9 @@
-import { mkdir, access, readFile, readdir } from 'node:fs/promises';
+import { mkdir, access } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
 import { localRoot, dbConfig } from './local-db-config.mjs';
+import { applyMigrations } from './migrations.mjs';
 const data = path.join(localRoot, 'postgres');
 function run(command, args) {
   const result = spawnSync(command, args, { stdio: 'inherit' });
@@ -30,18 +31,7 @@ if (process.argv[2] === 'stop') {
   const client = new pg.Client(dbConfig);
   await client.connect();
   try {
-    await client.query('BEGIN');
-    await client.query('CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY)');
-    await client.query('SELECT pg_advisory_xact_lock(731982)');
-    for (const file of (await readdir('db/migrations')).filter(file => /^\d+_.*\.sql$/.test(file)).sort()) {
-      const name = file.slice(0, -4);
-      if (!(await client.query('SELECT 1 FROM migrations WHERE name = $1', [name])).rowCount) {
-        await client.query(await readFile(`db/migrations/${file}`, 'utf8'));
-        await client.query('INSERT INTO migrations(name) VALUES($1)', [name]);
-      }
-    }
-    await client.query('COMMIT');
+    await applyMigrations(client);
     console.log('Local catalogue database is ready. Run npm run dev and open /admin.');
-  } catch (error) { await client.query('ROLLBACK'); throw error; }
-  finally { await client.end(); }
+  } finally { await client.end(); }
 }

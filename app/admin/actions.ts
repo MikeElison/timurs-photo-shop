@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { db } from '../../lib/db';
-import { requireLocalAdmin } from '../../lib/admin-access';
+import { requireAdmin } from '../../lib/admin-access';
 import { photoFields, InputError, isPhotoId, uploadFile } from '../../lib/catalog-validation';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
 import { uploadStorage } from '../../lib/object-storage';
@@ -14,7 +14,7 @@ function failure(error: unknown): ActionState {
 }
 function refresh() { revalidatePath('/'); revalidatePath('/admin'); revalidatePath('/photos/[slug]', 'page'); }
 export async function uploadPhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
-  await requireLocalAdmin(true);
+  await requireAdmin(true);
   try {
     const fields = photoFields(form);
     const file = uploadFile(form.get('photo'));
@@ -42,7 +42,7 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
   } catch (error) { return failure(error); }
 }
 export async function updatePhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
-  await requireLocalAdmin(true);
+  await requireAdmin(true);
   try {
     const id = form.get('id');
     if (typeof id !== 'string' || !isPhotoId(id)) throw new InputError('Invalid photo identifier.');

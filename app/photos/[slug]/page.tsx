@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { findPhoto } from '../../../lib/catalog';
 import { stripeConfigured } from '../../../lib/stripe';
-import { isLocalRuntime } from '../../../lib/security';
+import { isShopRuntime } from '../../../lib/security';
 import LicencePicker from '../../../components/LicencePicker';
 import { currentCustomer } from '../../../lib/customer-context';
 export const dynamic = 'force-dynamic';
@@ -21,5 +21,5 @@ export default async function PhotoPage({ params }: PhotoPageProps) {
   return <><Link className="back" href="/">← Back to the collection</Link><section className="detail"><div>
     <img width={photo.width} height={photo.height} className="detail-image" src={photo.preview} alt={`${photo.sample ? 'Sample landscape illustration' : 'Watermarked photograph'}: ${photo.title}`} />
     <p className="image-note">{photo.sample ? 'Watermarked sample artwork · No high-resolution original is included.' : 'Watermarked preview · The original is stored privately. Access is granted only after a confirmed test purchase.'}</p>
-    </div><div className="detail-copy"><p className="eyebrow">{photo.collection} / {photo.sample ? 'SAMPLE ARTWORK' : 'WATERMARKED PREVIEW'}</p><h1>{photo.title}</h1><p>{photo.description}</p><LicencePicker verifiedEmail={customer?.email} prices={photo.prices} sample={photo.sample} photoId={photo.sample ? undefined : photo.slug.slice(6)} checkoutEnabled={isLocalRuntime() && stripeConfigured()}/><p className="image-note">Final licence terms, file specifications, and delivery policies will be agreed before launch.</p></div></section></>;
+    </div><div className="detail-copy"><p className="eyebrow">{photo.collection} / {photo.sample ? 'SAMPLE ARTWORK' : 'WATERMARKED PREVIEW'}</p><h1>{photo.title}</h1><p>{photo.description}</p><LicencePicker verifiedEmail={customer?.email} prices={photo.prices} sample={photo.sample} photoId={photo.sample ? undefined : photo.slug.slice(6)} checkoutEnabled={isShopRuntime() && stripeConfigured()}/><p className="image-note">Final licence terms, file specifications, and delivery policies will be agreed before launch.</p></div></section></>;
 }

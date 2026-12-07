@@ -1,10 +1,10 @@
 import { smallForm } from '../../../lib/http-form';
 import { isAccessPurpose, requestCustomerAccess } from '../../../lib/customers';
-import { appOrigin, isLocalRuntime, localHeaders, normalizeEmail } from '../../../lib/security';
+import { appOrigin, isShopRuntime, shopHeaders, normalizeEmail } from '../../../lib/security';
 import { isPhotoId } from '../../../lib/catalog-validation';
 
 export async function POST(request: Request) {
-  if (!isLocalRuntime() || !localHeaders(request.headers, true)) return new Response(null, { status: 403 });
+  if (!isShopRuntime() || !shopHeaders(request.headers, true)) return new Response(null, { status: 403 });
   let destination = '/account/sign-in';
   let result;
   let requestId = '';

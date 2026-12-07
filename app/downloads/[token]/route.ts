@@ -1,10 +1,11 @@
 import { readOriginal } from '../../../lib/photo-storage';
 import { downloadEntitlement } from '../../../lib/orders';
-import { isLocalRuntime } from '../../../lib/security';
+import { isShopRuntime, isStagingRuntime, shopHeaders } from '../../../lib/security';
 import { isPhotoId } from '../../../lib/catalog-validation';
 export const dynamic='force-dynamic';
-export async function GET(_request:Request,{params}:{params:Promise<{token:string}>}){
-  if(!isLocalRuntime())return new Response(null,{status:404});
+export async function GET(request:Request,{params}:{params:Promise<{token:string}>}){
+  if(!isShopRuntime())return new Response(null,{status:404});
+  if (isStagingRuntime() && !shopHeaders(request.headers)) return new Response(null, { status: 404 });
   const order=await downloadEntitlement((await params).token);
   if(!order || !isPhotoId(order.photo_id))return new Response(null,{status:404});
   try{

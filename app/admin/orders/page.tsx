@@ -1,12 +1,12 @@
 import Link from 'next/link';
-import { requireLocalAdmin } from '../../../lib/admin-access';
+import { requireAdmin } from '../../../lib/admin-access';
 import { db } from '../../../lib/db';
 import { ORDER_PAGE_SIZE, pageOf, parsePage } from '../../../lib/pagination';
 import Pagination from '../../../components/Pagination';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Test orders | Timurs' };
 export default async function Orders({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  await requireLocalAdmin();
+  await requireAdmin();
   const page = parsePage((await searchParams).page);
   const result = await db.query('SELECT id,email,photo_title,licence,licence_terms,amount,currency,status,created_at FROM orders ORDER BY created_at DESC,id LIMIT $1 OFFSET $2', [ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE]);
   const orders = pageOf(result.rows, page, ORDER_PAGE_SIZE);

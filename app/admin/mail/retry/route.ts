@@ -1,4 +1,4 @@
-import { requireLocalAdmin } from '../../../../lib/admin-access';
+import { requireAdmin } from '../../../../lib/admin-access';
 import { isPhotoId } from '../../../../lib/catalog-validation';
 import { db } from '../../../../lib/db';
 import { smallForm } from '../../../../lib/http-form';
@@ -6,7 +6,7 @@ import { retryableMail } from '../../../../lib/mail-status';
 import { appOrigin } from '../../../../lib/security';
 
 export async function POST(request: Request) {
-  await requireLocalAdmin(true);
+  await requireAdmin(true);
   let id;
   try { id = (await smallForm(request)).get('messageId'); }
   catch { return new Response('Invalid email retry request.', { status: 400 }); }

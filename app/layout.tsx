@@ -2,8 +2,12 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import './globals.css';
 import MainNavigation from '../components/MainNavigation';
-export const metadata: Metadata = { title: 'Timurs — Photography', description: 'Local sample photography shop. Stripe test mode only · No real payments.', robots: { index: false, follow: false } };
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const local = process.env.NODE_ENV === 'development' && process.env.LOCAL_CATALOG === '1';
-  return <html lang="en"><body><a className="skip-link" href="#main-content">Skip to content</a><div className="notice">LOCAL PROTOTYPE · Sample artwork is labelled · Stripe test mode only · No real payments</div><header><Link className="brand" href="/">TIMURS<span>PHOTOGRAPHY</span></Link><MainNavigation local={local}/></header><main id="main-content" tabIndex={-1}>{children}</main><footer><span>Timurs · Photography shop in progress</span>{local && <Link href="/purchases/recover">Resend purchase access</Link>}<span>Local development · Test payments only.</span></footer></body></html>;
+import { isShopRuntime, isStagingRuntime } from '../lib/security';
+import { requireStagingAccess } from '../lib/staging-access';
+export const metadata: Metadata = { title: 'Timurs — Photography', description: 'Photography shop preview. Stripe test mode only · No real payments.', robots: { index: false, follow: false } };
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  await requireStagingAccess();
+  const shopEnabled = isShopRuntime();
+  const staging = isStagingRuntime();
+  return <html lang="en"><body><a className="skip-link" href="#main-content">Skip to content</a><div className="notice">{staging ? 'PRIVATE STAGING' : 'LOCAL PROTOTYPE'} · Sample artwork is labelled · Stripe test mode only · No real payments</div><header><Link className="brand" href="/">TIMURS<span>PHOTOGRAPHY</span></Link><MainNavigation shopEnabled={shopEnabled}/></header><main id="main-content" tabIndex={-1}>{children}</main><footer><span>Timurs · Photography shop in progress</span>{shopEnabled && <Link href="/purchases/recover">Resend purchase access</Link>}<span>{staging ? 'Private staging' : 'Local development'} · Test payments only.</span></footer></body></html>;
 }
