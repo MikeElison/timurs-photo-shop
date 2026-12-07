@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { queueMail } from './queue-mail';
 import { db } from './db';
 import { newToken, hashToken, validToken, appOrigin } from './security';
 export async function requestAdminLogin(email: string) {
@@ -11,7 +11,11 @@ export async function requestAdminLogin(email: string) {
     if (recent.rows[0].count >= 5) { await client.query('COMMIT'); return; }
     const token = newToken();
     await client.query("INSERT INTO admin_login_tokens(token_hash,email,expires_at) VALUES($1,$2,now()+interval '10 minutes')", [hashToken(token), email]);
-    await client.query('INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body) VALUES($1,$2,$3,$4,$5)', [randomUUID(), `login:${hashToken(token)}`, email, 'Your Timurs administrator sign-in link', `Open ${appOrigin()}/admin/sign-in#token=${token}\nThen confirm sign-in. This link expires in 10 minutes and works once. If you did not request it, ignore this email.`]);
+    await queueMail(client, {
+      dedupeKey: `login:${hashToken(token)}`, recipient: email, subject: 'Your Timurs administrator sign-in link',
+      body: `Open ${appOrigin()}/admin/sign-in#token=${token}\nThen confirm sign-in. This link expires in 10 minutes and works once. If you did not request it, ignore this email.`,
+      validForSeconds: 600,
+    });
     await client.query('COMMIT');
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }

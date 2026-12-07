@@ -1,7 +1,6 @@
 import { smallForm } from '../../../lib/http-form';
 import { isAccessPurpose, requestCustomerAccess } from '../../../lib/customers';
 import { appOrigin, isLocalRuntime, localHeaders, normalizeEmail } from '../../../lib/security';
-import { deliverOutbox } from '../../../lib/outbox';
 import { isPhotoId } from '../../../lib/catalog-validation';
 
 export async function POST(request: Request) {
@@ -16,7 +15,6 @@ export async function POST(request: Request) {
     const id = form.get('requestId');
     if (typeof id === 'string' && isPhotoId(id)) requestId = id;
     result = await requestCustomerAccess(normalizeEmail(form.get('email')), purpose);
-    if (!result.blocked) await deliverOutbox();
   } catch { return Response.redirect(`${appOrigin()}${destination}?message=unavailable`, 303); }
   // Eligibility is never disclosed. Throttling applies to unknown addresses too.
   const next = new URL('/account/email-sent', appOrigin());

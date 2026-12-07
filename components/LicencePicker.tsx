@@ -107,7 +107,7 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
       <p>{verifiedEmail ? <>Purchasing as <strong>{verifiedEmail}</strong>. To use another email, end this customer session first.</> : <>Guest checkout is welcome; no account is required. Use your account email if you want this purchase in your verified purchase history.</>}</p>
       {!verifiedEmail && <label>Email for your test purchase<input type="email" disabled={pending} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254}/></label>}
       <button className="primary-button" disabled={pending}>{pending ? 'Opening Stripe test checkout…' : 'Buy in Stripe test mode'}</button>
-      <p className="image-note">Use Stripe test payment details only. Purchase emails go to the private local outbox. Licence terms are demonstrations.</p>
+      <p className="image-note">Use Stripe test payment details only. Check the private email outbox or your configured test inbox. Licence terms are demonstrations.</p>
     </form> : <p className="image-note">{sample ? 'Sample artwork cannot be purchased.' : !checkoutEnabled ? 'Test checkout requires local Stripe test keys and webhook setup.' : 'This price is unavailable. Choose another currency or licence, or contact the seller.'}</p>}
     <p><Link href="/purchases/recover">Resend purchase access</Link> · <Link href="/account/sign-in">Optional customer account</Link></p>
     <p role="status">{message}</p>

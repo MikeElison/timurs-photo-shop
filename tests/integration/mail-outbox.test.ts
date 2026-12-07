@@ -1,0 +1,234 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { db } from '../../lib/db';
+import { deliverOutbox } from '../../lib/outbox';
+import { MailDeliveryError, sendMail, type MailMessage } from '../../lib/mail-transport';
+import { queueMail } from '../../lib/queue-mail';
+import { hashToken, newToken } from '../../lib/security';
+
+const base = 'http://127.0.0.1:3000';
+after(() => db.end());
+
+test('dismissal clears only the selected warning and retains the failed message', async () => {
+  const expired = randomUUID();
+  const purchase = randomUUID();
+  const sent = randomUUID();
+  const email = `dismiss-${expired}@example.invalid`;
+  const token = newToken();
+  const headers = { Cookie: `timurs_admin=${token}`, Origin: base };
+  const subject = `Expired sign-in ${expired}`;
+  const dismiss = (requestHeaders: Record<string, string>) => fetch(base + '/admin/mail/dismiss', {
+    method: 'POST', headers: requestHeaders, body: new URLSearchParams({ messageId: expired }), redirect: 'manual',
+  });
+  const viewOutbox = async (query = '') => {
+    const response = await fetch(base + '/admin/mail' + query, { headers });
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  const attention = async () => {
+    const response = await fetch(base + '/admin/mail/status', { headers });
+    assert.equal(response.status, 200);
+    return (await response.json()).attention;
+  };
+  const messageCard = (html: string, heading: string) => {
+    const card = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/g)?.find(article => article.includes(heading));
+    assert.ok(card);
+    return card;
+  };
+
+  try {
+    await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
+    await db.query("INSERT INTO admin_sessions VALUES($1,$2,now()+interval '15 minutes')", [hashToken(token), email]);
+    const before = await attention();
+    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,send_until,failed_at,failure_code)
+      VALUES ($1,$3,$5,$6,'Original sign-in message',now()-interval '1 minute',now(),'link_expired'),
+             ($2,$4,$5,'Failed purchase warning fixture','Original purchase message',now()+interval '1 day',now(),'retries_exhausted')`,
+    [expired, purchase, `login:${expired}`, `purchase:${purchase}`, email, subject]);
+    await db.query("UPDATE email_outbox SET created_at=now()-interval '1 day' WHERE id=$1", [expired]);
+    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,delivered_at)
+      VALUES ($1,$2,$3,'Recently delivered fixture','Test only',now())`, [sent, sent, email]);
+    assert.equal(await attention(), before + 2);
+    const active = messageCard(await viewOutbox(), subject);
+    assert.match(active, /class="catalogue-message mail-attention"/);
+    assert.match(active, /Dismiss warning/);
+
+    assert.equal((await dismiss({ Origin: base })).status, 307);
+    assert.equal((await dismiss({ ...headers, Origin: 'https://example.invalid' })).status, 404);
+    assert.equal(await attention(), before + 2);
+    const response = await dismiss(headers);
+    assert.equal(response.status, 303);
+    assert.ok(response.headers.get('location')?.endsWith('notice=dismissed'));
+    assert.equal(await attention(), before + 1);
+    const outbox = await viewOutbox();
+    const dismissed = messageCard(outbox, subject);
+    assert.doesNotMatch(dismissed, /mail-attention|Dismiss warning|Retry this email/);
+    assert.match(dismissed, /Warning dismissed/);
+    assert.match(dismissed, /The link has expired/);
+    assert.match(dismissed, /Original sign-in message/);
+    assert.match(messageCard(outbox, 'Failed purchase warning fixture'), /class="catalogue-message mail-attention"/);
+    assert.ok(outbox.indexOf('Failed purchase warning fixture') < outbox.indexOf(subject));
+    assert.ok(outbox.indexOf(subject) < outbox.indexOf('Recently delivered fixture'));
+    const refreshForm = (await viewOutbox('?page=2')).match(/<form[^>]*\bmail-refresh\b[\s\S]*?<\/form>/)?.[0];
+    assert.ok(refreshForm);
+    assert.match(refreshForm, /action="\/admin\/mail" method="get"/);
+    assert.match(refreshForm, /name="page" value="2"/);
+    assert.match(refreshForm, /<button[^>]*>Refresh delivery status<\/button>/);
+    assert.ok((await dismiss(headers)).headers.get('location')?.endsWith('notice=no-warning'));
+    assert.equal(await attention(), before + 1);
+  } finally {
+    await db.query('DELETE FROM email_outbox WHERE id=ANY($1)', [[expired, purchase, sent]]);
+    await db.query('DELETE FROM administrators WHERE email=$1', [email]);
+  }
+});
+
+test('outage defers delivery, exhausts retries, alerts only administrators, and can be retried once', async () => {
+  const id = randomUUID();
+  const email = `mail-check-${id}@example.invalid`;
+  const token = newToken();
+  const headers = { Cookie: `timurs_admin=${token}`, Origin: base };
+  const expectedDelays = [15, 45, 120, 240];
+  const stats = async () => {
+    const result = await db.query(`SELECT *, extract(epoch FROM next_attempt_at-now()) AS delay
+      FROM email_outbox WHERE id=$1`, [id]);
+    return result.rows[0];
+  };
+  const attention = async () => {
+    const response = await fetch(base + '/admin/mail/status', { headers });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    return (await response.json()).attention;
+  };
+  const retry = (requestHeaders: Record<string, string>) => fetch(base + '/admin/mail/retry', {
+    method: 'POST', headers: requestHeaders, body: new URLSearchParams({ messageId: id }), redirect: 'manual',
+  });
+  const fail = async () => { throw new MailDeliveryError('provider_unavailable', true); };
+
+  try {
+    await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
+    await db.query("INSERT INTO admin_sessions VALUES($1,$2,now()+interval '15 minutes')", [hashToken(token), email]);
+    const before = await attention();
+    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,send_until)
+      VALUES($1,$2,$3,'Disposable email outage test','Test only',now()+interval '30 minutes')`, [id, id, email]);
+
+    for (const [index, seconds] of expectedDelays.entries()) {
+      assert.equal(await deliverOutbox({ messageId: id, send: fail }), 1);
+      const row = await stats();
+      assert.equal(row.attempts, index + 1);
+      assert.equal(row.failed_at, null);
+      assert.equal(row.failure_code, 'provider_unavailable');
+      assert.ok(Number(row.delay) > seconds - 5 && Number(row.delay) <= seconds);
+      assert.equal(await deliverOutbox({ messageId: id, send: fail }), 0);
+      await db.query("UPDATE email_outbox SET next_attempt_at=now()-interval '1 second' WHERE id=$1", [id]);
+    }
+    assert.equal(await attention(), before);
+    assert.equal(await deliverOutbox({ messageId: id, send: fail }), 1);
+    const exhausted = await stats();
+    assert.equal(exhausted.attempts, 5);
+    assert.equal(exhausted.failure_code, 'retries_exhausted');
+    assert.ok(exhausted.failed_at);
+    assert.equal(await attention(), before + 1);
+    assert.equal((await fetch(base + '/admin/mail/status', { redirect: 'manual' })).status, 307);
+    assert.equal((await retry({ Origin: base })).status, 307);
+    assert.equal((await retry({ ...headers, Origin: 'https://example.invalid' })).status, 404);
+
+    const outbox = await (await fetch(base + '/admin/mail', { headers })).text();
+    assert.match(outbox, /class="[^"]*mail-attention/);
+    assert.match(outbox, /Automatic retries ran out/);
+    assert.match(outbox, /Retry this email/);
+    const dismissed = await fetch(base + '/admin/mail/dismiss', {
+      method: 'POST', headers, body: new URLSearchParams({ messageId: id }), redirect: 'manual',
+    });
+    assert.ok(dismissed.headers.get('location')?.endsWith('notice=dismissed'));
+    assert.ok((await stats()).warning_dismissed_at);
+    const requeued = await retry(headers);
+    assert.equal(requeued.status, 303);
+    assert.ok(requeued.headers.get('location')?.endsWith('notice=queued'));
+    assert.equal((await stats()).attempts, 0);
+    assert.equal((await stats()).warning_dismissed_at, null);
+    assert.equal((await stats()).first_attempt_at.getTime(), exhausted.first_attempt_at.getTime());
+    assert.equal(await attention(), before);
+
+    let sends = 0;
+    const send = async () => { sends++; return 'test-provider-message'; };
+    await Promise.all([deliverOutbox({ messageId: id, send }), deliverOutbox({ messageId: id, send })]);
+    assert.equal(sends, 1);
+    assert.ok((await stats()).delivered_at);
+    assert.ok((await retry(headers)).headers.get('location')?.endsWith('notice=unavailable'));
+  } finally {
+    await db.query('DELETE FROM email_outbox WHERE id=$1', [id]);
+    await db.query('DELETE FROM administrators WHERE email=$1', [email]);
+  }
+});
+
+test('expired links are skipped and permanent refusals stop automatic delivery', async () => {
+  const expired = randomUUID();
+  const rejected = randomUUID();
+  try {
+    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,send_until)
+      VALUES($1,$3,'mail@example.invalid','Test','Test',now()-interval '1 second'),
+            ($2,$4,'mail@example.invalid','Test','Test',now()+interval '10 minutes')`,
+    [expired, rejected, expired, rejected]);
+    const send = async () => { throw new MailDeliveryError('provider_rejected', false); };
+    assert.equal(await deliverOutbox({ messageId: expired, send }), 0);
+    assert.equal(await deliverOutbox({ messageId: rejected, send }), 1);
+    assert.equal(await deliverOutbox({ messageId: rejected, send }), 0);
+    const rows = await db.query('SELECT id,attempts,failed_at,failure_code FROM email_outbox WHERE id=ANY($1)', [[expired, rejected]]);
+    assert.equal(rows.rows.find(row => row.id === expired)?.attempts, 0);
+    assert.equal(rows.rows.find(row => row.id === expired)?.failure_code, 'link_expired');
+    assert.equal(rows.rows.find(row => row.id === rejected)?.attempts, 1);
+    assert.equal(rows.rows.find(row => row.id === rejected)?.failure_code, 'provider_rejected');
+    assert.ok(rows.rows.every(row => row.failed_at));
+  } finally {
+    await db.query('DELETE FROM email_outbox WHERE id=ANY($1)', [[expired, rejected]]);
+  }
+});
+
+test('Resend transport sends only the opted-in inbox, preserving PDF bytes and idempotency across attempts', async () => {
+  const recipient = 'inbox@example.invalid';
+  const env = { MAIL_TRANSPORT: 'resend', MAIL_TEST_RECIPIENT: recipient, RESEND_API_KEY: 're_fixture' };
+  const previous = { ...process.env };
+  Object.assign(process.env, env);
+  const id = randomUUID();
+  const pdf = Buffer.from('%PDF-test-only');
+  const message: MailMessage = {
+    id, recipient, subject: 'Test', body: 'Test receipt', created_at: new Date(), transport: 'resend',
+    sender: 'Timurs Photography <onboarding@resend.dev>', receipt_order_id: randomUUID(), receipt_pdf: pdf,
+  };
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await queueMail(client, { dedupeKey: id, recipient, subject: 'Test', body: 'Test', validForSeconds: 600 });
+    await queueMail(client, { dedupeKey: `${id}-local`, recipient: 'other@example.invalid', subject: 'Test', body: 'Test', validForSeconds: 600 });
+    const result = await client.query('SELECT transport FROM email_outbox WHERE dedupe_key=ANY($1) ORDER BY dedupe_key', [[id, `${id}-local`]]);
+    assert.deepEqual(result.rows.map(row => row.transport), ['resend', 'local']);
+
+    const calls: string[] = [];
+    const sendRequest: typeof fetch = async (url, options) => {
+      assert.equal(url, 'https://api.resend.com/emails');
+      assert.equal(new Headers(options?.headers).get('idempotency-key'), `timurs-mail/${id}`);
+      const body = String(options?.body);
+      calls.push(body);
+      const payload = JSON.parse(body);
+      assert.deepEqual(payload.to, [recipient]);
+      assert.equal(payload.attachments[0].filename, `timurs-receipt-${message.receipt_order_id}.pdf`);
+      assert.deepEqual(Buffer.from(payload.attachments[0].content, 'base64'), pdf);
+      return calls.length === 1
+        ? new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+        : Response.json({ id: 'provider-accepted' });
+    };
+    await assert.rejects(sendMail(message, sendRequest), { code: 'provider_rate_limit', retry: true, retryAfter: 60 });
+    assert.equal(await sendMail(message, sendRequest), 'provider-accepted');
+    assert.equal(calls[0], calls[1]);
+    await assert.rejects(sendMail({ ...message, recipient: 'other@example.invalid' }, sendRequest), {
+      code: 'test_recipient_changed', retry: false,
+    });
+    assert.equal(calls.length, 2);
+  } finally {
+    await client.query('ROLLBACK').finally(() => client.release());
+    for (const key of Object.keys(env)) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});

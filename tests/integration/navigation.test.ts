@@ -12,7 +12,8 @@ test('navigation reflects verified customer state and customer/admin logout revo
   const get=(route:string,session=cookie)=>fetch(base+route,{headers:{Cookie:session},redirect:'manual'});
   const logout=(route:string)=>fetch(base+route,{method:'POST',headers:{Cookie:cookie,Origin:base},redirect:'manual'});
   try{
-    const publicPage=await (await get('/','')).text();assert.ok(publicPage.includes('>Sign in</a>'));assert.ok(publicPage.includes('>Admin</a>'));assert.ok(!publicPage.includes('>Manage photos</a>'));
+    const publicPage=await (await get('/','')).text();assert.ok(publicPage.includes('>The collection ↗</a>'));assert.ok(publicPage.includes('>Sign in</a>'));assert.ok(publicPage.includes('>Admin</a>'));assert.ok(!publicPage.includes('>Manage photos</a>'));
+    const adminSignIn=await (await get('/admin/sign-in','')).text();assert.match(adminSignIn, /<a href="\/">View shop<\/a>/);
     await db.query('INSERT INTO customer_accounts(email) VALUES($1)',[email]);
     await db.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,'account',now()+interval '1 hour')",[hashToken(customer),email]);
     await db.query('INSERT INTO administrators(email) VALUES($1)',[email]);

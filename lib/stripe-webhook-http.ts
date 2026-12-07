@@ -1,7 +1,6 @@
 import { stripeClient } from './stripe';
 import { isLocalRuntime } from './security';
 import { fulfilSession } from './orders';
-import { deliverOutbox } from './outbox';
 
 export async function handleStripeWebhook(request: Request, client = stripeClient, secret = process.env.STRIPE_WEBHOOK_SECRET) {
   if (!isLocalRuntime()) return new Response(null, { status: 404 });
@@ -32,7 +31,6 @@ export async function handleStripeWebhook(request: Request, client = stripeClien
     const session = await stripe.checkout.sessions.retrieve(event.data.object.id);
     if (session.livemode) throw new Error('Live session rejected.');
     if (session.payment_status === 'paid') await fulfilSession(session);
-    await deliverOutbox();
     return Response.json({ received: true });
   } catch { return new Response('Fulfilment failed; retry this event.', { status: 500 }); }
 }

@@ -1,11 +1,11 @@
 # Customer accounts and guest access — local testing
 
-This milestone remains local-only. No emails leave your Mac, no live payments
+The site runs locally. By default, emails stay on your Mac. No live payments
 are accepted, and customer routes are disabled in production mode.
 
 ## Start
 
-Run `npm run db:start` to apply migration 003, then `npm run dev`.
+Run `npm run db:start`, then `npm run dev`. Run `npm run mail:worker` in a separate terminal to process email.
 Use http://127.0.0.1:3000 consistently. Choose **My purchases** in the header.
 Existing photos, prices, orders, and administrator access are preserved.
 
@@ -16,7 +16,7 @@ Existing photos, prices, orders, and administrator access are preserved.
    account and does not grant access to orders.
    A separate **Check your email** page explains the next step.
 3. As administrator, inspect **Email outbox**, or open the newest matching
-   private `.local-data/mail/*.txt` file. Nothing arrives in Gmail yet.
+   private `.local-data/mail/*.txt` file after the worker runs. See [email delivery setup](test-purchases.md#email-delivery-and-retries) for an optional real inbox test.
 4. Open the complete link, including its `#token=…&purpose=…` fragment. Choose
    **Create my account**. JavaScript is required to read the
    fragment. Opening the page alone does not consume the link.
@@ -92,8 +92,7 @@ visible keyboard focus.
 
 New local email files have a UTC Date header based on message creation time.
 New purchase emails also contain the purchase confirmation date/time from the
-paid order. Previously delivered outbox messages are not rewritten. Real email
-transport and its delivery timestamps remain a later milestone.
+paid order. Previously delivered outbox messages are kept as sent. See the [outbox guide](test-purchases.md#email-delivery-and-retries) for PDF receipts, retry status, and the single-inbox test.
 
 Regression checks cover separate sign-out, account/guest Checkout email binding,
 conflicting submitted emails, expired sessions, guest checkout and email dates.
@@ -138,8 +137,7 @@ waiting or alteration of real customer orders is needed.
   offers links to request another email manually; server limits still apply.
 - Production needs trusted client-IP throttling and delivery/abuse monitoring.
   We deliberately do not trust arbitrary X-Forwarded-For headers locally.
-- Email delivery remains the private local outbox; opening the admin outbox or
-  `npm run mail:flush` retries local delivery. Real transactional email, backups,
+- Email delivery defaults to the private local outbox. Run `npm run mail:worker` for delivery and retries. Production email, backups,
   production authentication configuration, tax/policies, and deployment remain
   separate work. Customer self-service deletion is not implemented here.
 

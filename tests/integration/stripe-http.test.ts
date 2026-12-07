@@ -181,7 +181,7 @@ test('signed webhook handler retrieves payment facts, rejects tampering/live/ove
     assert.equal(await status(), 'paid');
     const messages = await db.query('SELECT body,delivered_at FROM email_outbox WHERE recipient=$1', [email]);
     assert.equal(messages.rowCount, 1);
-    assert.ok(messages.rows[0].delivered_at);
+    assert.equal(messages.rows[0].delivered_at, null, 'Webhook commits the order and queues email without waiting for delivery');
     assert.match(messages.rows[0].body, /Access your purchase:/);
   } finally { await cleanup(id, email); }
 });

@@ -1,5 +1,5 @@
 import 'server-only';
-import { randomUUID } from 'node:crypto';
+import { queueMail } from './queue-mail';
 import { db } from './db';
 import { appOrigin, hashToken, newToken, normalizeEmail, validToken } from './security';
 import { ACCESS_COOLDOWN_SECONDS, accessRequestLimit, type AccessRequestResult } from './access-throttle';
@@ -42,7 +42,11 @@ export async function requestCustomerAccess(address: string, purpose: AccessPurp
       // Fragments stay in the browser rather than appearing in HTTP request URLs.
       const link = `${appOrigin()}/account/confirm#token=${token}&purpose=${purpose}`;
       const subject = purpose === 'register' ? 'Verify your email for Timurs Photography' : purpose === 'login' ? 'Your sign-in link for Timurs Photography' : 'Your purchase-access link for Timurs Photography';
-      await client.query('INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body) VALUES($1,$2,$3,$4,$5)', [randomUUID(), `customer:${hashToken(token)}`, email, subject, `Timurs Photography\n\n${action}\n\nOpen ${link}\n${purpose === 'register' ? 'On the page, choose "Create my account" to finish verification and registration.' : 'Then confirm access.'} This private link expires in 30 minutes and works once. Use a new email link each time you sign in.\n${purpose === 'recover' ? 'No customer account will be created. Guest access lasts 30 minutes; you can request another email later.' : 'Account sign-in lasts eight hours. Registration is optional; guest checkout remains available.'}\nIf you did not request this, ignore this email.`]);
+      await queueMail(client, {
+        dedupeKey: `customer:${hashToken(token)}`, recipient: email, subject,
+        body: `Timurs Photography\n\n${action}\n\nOpen ${link}\n${purpose === 'register' ? 'On the page, choose "Create my account" to finish verification and registration.' : 'Then confirm access.'} This private link expires in 30 minutes and works once. Use a new email link each time you sign in.\n${purpose === 'recover' ? 'No customer account will be created. Guest access lasts 30 minutes; you can request another email later.' : 'Account sign-in lasts eight hours. Registration is optional; guest checkout remains available.'}\nIf you did not request this, ignore this email.`,
+        validForSeconds: 1800,
+      });
     }
     await client.query('COMMIT');
     return { blocked: false, retryAt: now.getTime() + ACCESS_COOLDOWN_SECONDS * 1000, limit: 'cooldown' };

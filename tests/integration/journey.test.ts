@@ -68,6 +68,7 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
  const original=await sharp({create:{width:360,height:180,channels:3,background:'navy'}}).png().toBuffer();
  const session={id:sessionId,livemode:false,mode:'payment',payment_status:'paid',metadata:{order_id:orderId},amount_total:1729,currency:'gbp'} as unknown as Stripe.Checkout.Session;
  let mailId:string|undefined;
+ const adminToken=newToken();
  try{
   await storePhoto(photoId,original,Buffer.from('synthetic preview'));
   await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices) VALUES($1,$2,$3,$4,360,180,$5)',[photoId,'Disposable purchase regression','Tests','Synthetic fixture',{GBP:{personal:1729,commercial:6500},EUR:{personal:1800,commercial:7800},USD:{personal:2000,commercial:8500}}]);
@@ -80,9 +81,21 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
   const token=messages.rows[0].body.match(/token=([a-f0-9]{64})/)[1];
   assert.match(messages.rows[0].body, /Purchased: .+ GMT/);
   assert.match(messages.rows[0].body, /\/purchases\/access#token=/);
-  await deliverOutbox();await deliverOutbox();
+  await deliverOutbox({messageId:mailId});await deliverOutbox({messageId:mailId});
   const localMail=await readFile(path.join('.local-data/mail',`${mailId}.txt`),'utf8');
   assert.ok(localMail.includes(token));assert.match(localMail,/\nDate: .+ GMT\n/);
+  assert.match(localMail,/\nAttachment: .+\.pdf/);
+  const pdf = await readFile(path.join('.local-data/mail',`${mailId}.pdf`));
+  assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+  const receiptUrl = `${base}/admin/mail/receipt/${mailId}`;
+  assert.equal((await fetch(receiptUrl, { redirect: 'manual' })).status, 307);
+  await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
+  await db.query("INSERT INTO admin_sessions VALUES($1,$2,now()+interval '10 minutes')", [hashToken(adminToken),email]);
+  const savedPdf = await fetch(receiptUrl, { headers: { Cookie: `timurs_admin=${adminToken}` } });
+  assert.equal(savedPdf.status, 200);
+  assert.equal(savedPdf.headers.get('cache-control'), 'private, no-store');
+  assert.equal(savedPdf.headers.get('content-type'), 'application/pdf');
+  assert.deepEqual(Buffer.from(await savedPdf.arrayBuffer()), pdf);
   await db.query("UPDATE photos SET title='Changed title',prices='{}'::jsonb WHERE id=$1",[photoId]);
   const order=await purchaseByToken(token);assert.equal(order.photo_title,'Original title snapshot');assert.equal(order.amount,1729);assert.equal(order.licence_terms,'Original licence snapshot');
   const details = (origin = base) => fetch(`${base}/purchases/access/details`, {method:'POST',headers:{Origin:origin},body:new URLSearchParams({token})});
@@ -97,5 +110,5 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
   await db.query("UPDATE orders SET status='pending' WHERE id=$1",[orderId]);assert.equal(await downloadEntitlement(again),undefined);assert.equal(await purchaseByToken(token),undefined);
   await db.query("UPDATE orders SET status='paid',access_expires_at=now()-interval '1 second' WHERE id=$1",[orderId]);assert.equal(await issueDownload(token),undefined);assert.equal(await purchaseByToken(token),undefined);
   assert.equal((await details()).status,404);
- }finally{await db.query('DELETE FROM email_outbox WHERE recipient=$1',[email]);await db.query('DELETE FROM download_tokens WHERE order_id=$1',[orderId]);await db.query('DELETE FROM orders WHERE id=$1',[orderId]);await db.query('DELETE FROM photos WHERE id=$1',[photoId]);await removePhoto(photoId);if(mailId)await unlink(path.join('.local-data/mail',`${mailId}.txt`)).catch(()=>{});}
+ }finally{await db.query('DELETE FROM email_outbox WHERE recipient=$1',[email]);await db.query('DELETE FROM administrators WHERE email=$1',[email]);await db.query('DELETE FROM download_tokens WHERE order_id=$1',[orderId]);await db.query('DELETE FROM orders WHERE id=$1',[orderId]);await db.query('DELETE FROM photos WHERE id=$1',[photoId]);await removePhoto(photoId);if(mailId)for(const extension of ['txt','pdf'])await unlink(path.join('.local-data/mail',`${mailId}.${extension}`)).catch(()=>{});}
 });

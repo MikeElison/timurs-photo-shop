@@ -1,8 +1,8 @@
 # Timurs’s photography shop
 
-A local Next.js/TypeScript prototype with a gallery, photo-details pages, and simple photo administration backed by PostgreSQL. Administrator sign-in, Stripe test Checkout integration, order records, a private local purchase-email outbox, and secure original downloads are implemented. Optional email-verified customer accounts, private purchase history, repeat downloads, and guest access recovery are implemented locally. Guest checkout remains available. Stripe credentials are required to exercise a real test transaction. Deployment and real email delivery remain future work.
+A local Next.js/TypeScript prototype with a gallery, photo-details pages, and simple photo administration backed by PostgreSQL. Administrator sign-in, Stripe test Checkout integration, order records, a private local purchase-email outbox, and secure original downloads are implemented. Optional email-verified customer accounts, private purchase history, repeat downloads, and guest access recovery are implemented locally. Guest checkout remains available. Stripe credentials are required to exercise a real test transaction. Purchase emails include a PDF test receipt. The email worker defaults to a private local outbox and supports opt-in delivery to one development inbox through Resend. Deployment remains future work.
 
-See **[Local sign-in and test purchases](docs/test-purchases.md)** for the new milestone, first sign-in, and Stripe setup.
+See **[Local sign-in and test purchases](docs/test-purchases.md)** for first sign-in, Stripe setup, and [email delivery and retries](docs/test-purchases.md#email-delivery-and-retries).
 
 For Stripe sandbox setup, save the test API key privately in `.env.local`, then keep `npm run stripe:listen` running in a separate terminal. It uses the same sandbox key as the app and saves the webhook signing secret privately. `npm run stripe:check` checks local configuration without printing credentials; add `-- --online` for a read-only API-key check. Automated tests use an isolated Stripe transport; a real sandbox Checkout/webhook journey is also required for each new sandbox. See the linked guide for setup, the six currency/licence scenarios, and switching to Timurs's sandbox later.
 
@@ -25,7 +25,9 @@ Copy `.env.example` only on first setup; preserve an existing `.env.local`. On t
 
 `db:start` initializes a separate project database, starts it if needed, and applies the schema migration once. It uses a private Unix socket with no TCP listener. It does not modify other PostgreSQL databases. Running it again preserves your uploads and catalogue. The dev server binds to your computer only.
 
-Stop Next.js with Ctrl+C. Stop the project database with:
+For administrator sign-in, customer email links and purchase receipts, run `npm run mail:worker` in a second terminal. It reads the queue and saves private email files by default.
+
+Stop Next.js and the email worker with Ctrl+C in their respective terminals. Stop the project database with:
 
 ```sh
 npm run db:stop
@@ -134,7 +136,5 @@ cards. The HTTP smoke check locates each labelled test upload on its actual
 gallery page, including when that page is no longer the first one.
 
 This review covers the local prototype. External Stripe Checkout/webhook testing
-still requires a configured sandbox. Real transactional email, cloud storage,
-production HTTPS/cookie configuration, monitoring and backup restoration need
-verification when those services are implemented. Timurs's decisions about
+still requires a configured sandbox. Test inbox delivery, production HTTPS and cookie configuration, monitoring and backup restoration need verification before launch. Timurs's decisions about
 public metadata, final licences, markets and tax remain separate launch work.

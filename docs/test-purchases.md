@@ -1,6 +1,6 @@
 # Local sign-in and test purchases
 
-This milestone remains on your Mac. Emails use a private local outbox, and Stripe live keys/events are rejected. The implementation is not ready for live commerce or internet deployment.
+This milestone runs on your Mac and accepts Stripe sandbox transactions. Email defaults to a private local outbox, with optional delivery to a single development inbox. The implementation is for local testing.
 
 ## 1. Start and sign in
 
@@ -18,7 +18,7 @@ Your administrator address has already been authorised in the local database. On
 npm run admin:add -- your-email@example.com
 ```
 
-Open `/admin/sign-in`, enter the authorised address, and request a link. Open the newest `.txt` email in `.local-data/mail/` using VS Code or Finder, follow its link, then choose **Confirm sign-in**. The link expires after ten minutes and works once. Opening the link alone does not consume it. You are signed in for eight hours; **Sign out** revokes that session immediately. Unauthorised emails receive the same on-screen response but do not receive a link. At most five links can be requested for an authorised address in fifteen minutes while outstanding.
+Start `npm run mail:worker` in another terminal. Open `/admin/sign-in`, enter the authorised address, and request a link. Open the newest `.txt` email in `.local-data/mail/` using VS Code or Finder, follow its link, then choose **Confirm sign-in**. The link expires after ten minutes and works once. Opening the link alone does not consume it. You are signed in for eight hours; **Sign out** revokes that session immediately. Unauthorised emails receive the same on-screen response but do not receive a link. At most five links can be requested for an authorised address in fifteen minutes while outstanding.
 
 The allowlist and sessions live in the ignored local database, not Git. Any person with full access to your Mac's private files/database can inspect the local outbox; it is a development substitute for actual email delivery. There is no public admin registration.
 
@@ -47,7 +47,7 @@ After saving `STRIPE_SECRET_KEY`, run this in a separate terminal and leave it r
 npm run stripe:listen
 ```
 
-The helper uses the same sandbox key as the app, so a separate CLI login is not needed. It forwards only the two supported Checkout events to the loopback `APP_URL`, stores CLI configuration privately under `.local-data/stripe-cli/`, and saves the listener's signing secret into `.env.local` without printing either secret. It preserves other environment settings. Restart `npm run dev` after the first connection, then run `npm run stripe:check -- --online`. Keep both terminals running during purchases. Ctrl+C stops the listener; start it again for your next testing session. A missing/disconnected listener prevents new payments from being fulfilled until a valid event is delivered.
+The helper uses the same sandbox key as the app, so a separate CLI login is not needed. It forwards only the two supported Checkout events to the loopback `APP_URL`, stores CLI configuration privately under `.local-data/stripe-cli/`, and saves the listener's signing secret into `.env.local` without printing either secret. It preserves other environment settings. Restart `npm run dev` after the first connection, then run `npm run stripe:check -- --online`. Keep the app, Stripe listener, and email worker running during purchases. Ctrl+C stops the listener; start it again for your next testing session. A missing/disconnected listener prevents new payments from being fulfilled until a valid event is delivered.
 
 ### Alternative: manual CLI login and listener
 
@@ -85,7 +85,7 @@ Without both keys configured, the site explains that test checkout is unavailabl
 2. Open that photo's public details page. Choose the currency/licence, enter a test buyer email, and click **Buy in Stripe test mode**.
 3. On Stripe's test Checkout page, use [Stripe's documented test details](https://docs.stripe.com/testing), such as `4242 4242 4242 4242`, a future expiry, and any three-digit CVC. No real card or funds are involved.
 4. Wait for the verified webhook to mark the order paid. The browser's return page never grants access itself.
-5. In administration, inspect **Orders** and **Email outbox**. A paid order has one purchase email. The email file also appears in `.local-data/mail/`.
+5. In administration, inspect **Orders** and **Email outbox**. A paid order queues one purchase email with a PDF receipt. With the local transport, the worker writes matching `.txt` and `.pdf` files to `.local-data/mail/`. The protected outbox also offers **Download PDF receipt**.
 6. Copy the private purchase-access URL from that email into the browser. It displays the recorded price, currency, and test licence terms. **Download original** creates a five-minute download URL and streams the exact original file.
 7. Use the purchase-access email link again to generate another download URL. Try a random or expired download token and confirm it fails. Return the photo to draft: a previously paid purchase should still work.
 8. For account history, create and verify an optional account using the same email entered in the shop's purchase form. **My purchases** must show earlier guest purchases and allow repeat downloads. Another verified address must not see them. The return page links to both account history and guest recovery.
@@ -102,7 +102,7 @@ Also check these Stripe scenarios:
 
 Record which sandbox and scenarios were checked, without copying credentials or private access URLs into the record.
 
-Email delivery is local only; nothing reaches the buyer's real inbox yet. Access links are bearer credentials: anyone with a link can use it until expiry. Purchase-access links last 30 days and generated download links five minutes for this test milestone; these are provisional test policies, not final shop terms. Final licence wording is still pending and all recorded licences are clearly marked TEST.
+Access links are bearer credentials: anyone with a link can use it until expiry. Purchase-access links last 30 days and generated download links five minutes for this test milestone; these are provisional test policies, not final shop terms. Final licence wording is still pending and all recorded licences are clearly marked TEST.
 
 ## Later: switch to Timurs's account
 
@@ -116,12 +116,12 @@ Timurs owns his Stripe account and invites Michael's existing Stripe login to it
 - The test shop enforces £0.30, €0.50 and US$0.50 minimums for each licence. Stripe's actual minimum can depend on settlement currency and conversion. Confirm these floors again against Timurs's account before launch.
 - Fulfilment locks the order row and validates a retrieved, paid, test-mode Stripe session against its recorded amount, currency, session ID, and metadata.
 - If Checkout creation has an uncertain response or the session ID could not be saved, the verified paid session can recover the order. Recovery requires matching order metadata and client reference as well as amount/currency; a conflicting saved session is rejected. A creation failure is not treated as proof that Stripe can never confirm payment.
-- The webhook verifies Stripe's signature over the raw request body. Duplicate or concurrent payment notifications do not create duplicate entitlements/emails. A failed delivery returns an error so Stripe can retry.
-- Payment confirmation and the email outbox entry commit together. Local delivery uses the same UUID filename on retries. If local email delivery fails, retry the webhook, open the protected outbox page, or run `npm run mail:flush`.
+- The webhook verifies Stripe's signature over the raw request body. Duplicate or concurrent payment notifications do not create duplicate entitlements or emails.
+- Payment confirmation, access, and the email queue record commit together. The Stripe webhook can acknowledge completion as soon as that transaction commits. The separate worker delivers email and records retry status.
 - Purchase/access/download token hashes are stored in entitlement tables. Plaintext access links exist in the private email outbox, as they would in actual emails. Session cookies are HttpOnly and SameSite=Strict. The local HTTP development cookie is not Secure; internet deployment requires HTTPS and a deployment-specific security review.
 - New administrator sign-in and purchase-access emails use a `#token=…` fragment. The browser clears it and submits the credential in a POST body. Older emailed links retain their original lifetime. Next.js development request logging omits legacy credential URLs and the five-minute download paths. Keep private links and existing logs private, and verify log filtering again on the deployed host.
 - Unpaid and mismatched sessions cannot grant access. Pending/cancelled attempts do not receive purchase emails. Authentication, checkout, and downloads are disabled in production mode for this local milestone.
-- Optional verified customer accounts, purchase history, verified email-based access to earlier guest purchases, and guest access recovery are now implemented locally. See [Customer accounts and guest access](customer-accounts.md). Refunds/disputes, real email delivery, tax handling, object-storage downloads, final policies, monitoring, and deployment remain later work.
+- Optional verified customer accounts, purchase history, verified email-based access to earlier guest purchases, and guest access recovery are now implemented locally. See [Customer accounts and guest access](customer-accounts.md). Refunds/disputes, tax handling, final policies, production email and monitoring, and deployment remain later work.
 
 ## Verification
 
@@ -150,4 +150,22 @@ Verified in Michael's **Timurs shop development** sandbox using a generated, cle
 
 The disposable local photo, orders, accounts, sessions and outbox emails were removed after verification. Completed test payments remain in Stripe's sandbox history. No live payment or internet email delivery was enabled. Automated verification also passed: 26 unit tests, 10 integration tests, production build, TypeScript and local HTTP checks.
 
-For your own manual purchase, use a published upload and your own account's verified email. Keep `npm run dev` and `npm run stripe:listen` running in separate terminals. Your purchase email appears in the protected local outbox, not Gmail. Repeat the sandbox journey when changing Stripe accounts or moving to staging.
+For your own manual purchase, use a published upload and your own account's verified email. Keep `npm run dev`, `npm run stripe:listen`, and `npm run mail:worker` running in separate terminals. With default settings, look for your email and PDF in the protected outbox. Repeat the sandbox journey when changing Stripe accounts or moving to staging.
+
+
+## Email delivery and retries
+
+Run `npm run db:start` after updating to apply the queue migration. Start `npm run mail:worker` in its own terminal alongside the development app. Queued emails stay in PostgreSQL if you stop either process. Start the worker again to process work that is due, or run `npm run mail:flush` for one batch. Opening the outbox shows status and leaves delivery to the worker.
+
+New paid test orders receive one email with access links and a PDF made from the recorded order details. It includes the order number, buyer email, date, photograph, amount and currency, and purchased test licence. Earlier emails are kept as originally sent.
+
+The worker waits 15 seconds, 45 seconds, two minutes, then four minutes after successive temporary failures. It also respects provider throttling and stops if a retry would send an expired link. A permanent refusal or exhausted retries puts an **Email needs attention** warning beside the Admin menu link. In **Email outbox**, affected messages are highlighted and shown first with the reason. Once a warning has been dealt with, choose **Dismiss warning** to clear it from the badge and keep the email and failure reason in the outbox. After fixing a delivery issue, choose **Retry this email** when offered. The worker keeps the same request key and PDF bytes when retrying a purchase email. If a link has expired, use the relevant sign-in or purchase-access recovery page to request a fresh email. If the provider's retry window has closed, check its activity before arranging fresh access.
+
+### Test delivery to a real inbox
+
+1. Create a Resend account using a test inbox you control. Create a sending API key and save it directly in ignored `.env.local` as `RESEND_API_KEY`.
+2. In that same file, set `MAIL_TRANSPORT=resend` and `MAIL_TEST_RECIPIENT` to the address registered with Resend. Leave `MAIL_FROM` unset to use `Timurs Photography <onboarding@resend.dev>`. Resend's built-in sender supports tests to the account's own address. [Resend test sender rules](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
+3. Restart the dev server and email worker. Request a new customer verification email for that inbox. Then use the same address for a new Stripe sandbox purchase and check the links and PDF in your inbox.
+4. Set `MAIL_TRANSPORT=local` and restart both processes when you want local-only email again. Only newly queued messages for the matching test address use Resend. Other addresses and previously queued local emails stay in the private outbox.
+
+**Accepted by email provider** means Resend acknowledged the API request. Check the inbox for delivery and open the test links on the Mac running the app. Bounce handling, a verified shop sender domain, and production monitoring are separate launch work.
