@@ -1,6 +1,9 @@
 export type Currency = 'GBP' | 'EUR' | 'USD';
 export type Prices = Record<Currency, { personal: number; commercial: number }>;
-export type Photo = { slug: string; title: string; collection: string; description: string; preview: string; sample: boolean; width: number; height: number; prices: Prices };
+export type Photo = {
+  slug: string; title: string; collection: string; description: string; preview: string; sample: boolean;
+  width: number; height: number; originalDimensions?: { width: number; height: number }; prices: Prices;
+};
 export const currencies: Currency[] = ['GBP', 'EUR', 'USD'];
 export const photos = [
   { slug: 'quiet-tide', title: 'Quiet tide', collection: 'Coast', description: 'An imagined shoreline in soft evening light. A sample illustration standing in for a future photograph.', palette: ['#b8c4c3', '#5c8086', '#ded2bb'] },

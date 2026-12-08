@@ -1,26 +1,61 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { money } from '../lib/photos';
+import Pagination from '../components/Pagination';
 import { galleryPhotos, samplePhotos } from '../lib/catalog';
 import { parsePage } from '../lib/pagination';
-import Pagination from '../components/Pagination';
+import { money, type Photo } from '../lib/photos';
 import { isStagingRuntime } from '../lib/security';
+
 export const metadata: Metadata = { title: 'The collection | Timurs' };
 export const dynamic = 'force-dynamic';
+
+function PhotoCard({ photo, featured = false, eager = false }: { photo: Photo; featured?: boolean; eager?: boolean }) {
+  const href = `/photos/${photo.slug}`;
+  const Title = featured ? 'h2' : 'h3';
+  return <article className={`photo-card${featured ? ' featured-photo' : ''}`}>
+    <Link className="photo-card-image" href={href} aria-label={`View ${photo.title}`}>
+      <img src={photo.preview} width={photo.width} height={photo.height} loading={featured || eager ? 'eager' : 'lazy'}
+        fetchPriority={featured ? 'high' : undefined} decoding="async"
+        alt={`${photo.sample ? 'Sample illustration' : 'Watermarked photograph'}: ${photo.title}`} />
+      <span className="photo-preview-label">{photo.sample ? 'Sample artwork' : 'Watermarked preview'}</span>
+    </Link>
+    <div className="photo-card-caption">
+      <div>
+        <p className="photo-collection">{photo.collection}</p>
+        <Title><Link href={href}>{photo.title}</Link></Title>
+      </div>
+      <p className="photo-card-price">{photo.sample ? 'Sample price' : 'Personal licence'}<strong>{money(photo.prices.GBP.personal, 'GBP')}</strong></p>
+    </div>
+  </article>;
+}
+
 export default async function Gallery({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const page = parsePage((await searchParams).page);
   let photos, hasNext = false, unavailable = false;
   try { const result = await galleryPhotos(page); photos = result.items; hasNext = result.hasNext; }
   catch { photos = samplePhotos; unavailable = true; }
-  return <>
-    <section className="intro"><p className="eyebrow">THE COLLECTION / 01</p><h1>A moment.<br/><em>A different perspective.</em></h1><div className="intro-bottom"><p>A space for photographs of light, landscape, and the quiet in between. Explore this first sketch of Timurs’s shop.</p><span>{photos.length} studies on this page ↓</span></div></section>
+  const featured = page === 1 ? photos[0] : undefined;
+  const gallery = featured ? photos.slice(1) : photos;
+
+  return <div className="collection-page">
+    <section className={`collection-intro${featured ? ' collection-feature' : ''}`} aria-labelledby="collection-title">
+      <div className="collection-intro-copy">
+        <h1 id="collection-title">The collection</h1>
+        {featured && <>
+          <p>{featured.sample ? 'A preview of Timurs’s photography shop, with sample artwork.' : 'Photographs by Timurs, available as digital downloads for personal and commercial use.'}</p>
+          {gallery.length > 0 && <a className="collection-jump" href="#gallery-title">Browse the gallery <span aria-hidden="true">↓</span></a>}
+        </>}
+      </div>
+      {featured && <PhotoCard photo={featured} featured />}
+    </section>
     {unavailable && <p className="catalogue-message" role="status">The photo database is unavailable. Only sample artwork is shown. {isStagingRuntime() ? 'Check the staging database connection.' : <>Run <code>npm run db:start</code> to see published uploads.</>}</p>}
-    <section className="gallery" aria-label="Photo gallery">{photos.map((photo, index) => <article key={photo.slug}>
-      <Link className="image-link" href={`/photos/${photo.slug}`} aria-label={`View ${photo.title}`}><img src={photo.preview} width={photo.width} height={photo.height} loading={index < 3 ? 'eager' : 'lazy'} decoding="async" alt={`${photo.sample ? 'Sample landscape illustration' : 'Watermarked photograph'}: ${photo.title}`} /><span className="sample-tag">{photo.sample ? 'SAMPLE ARTWORK' : 'WATERMARKED PREVIEW'}</span></Link>
-      <div className="caption"><div><p className="eyebrow">{String(index + 1).padStart(2, '0')} / {photo.collection}</p><h2><Link href={`/photos/${photo.slug}`}>{photo.title}</Link></h2></div><span>From {money(photo.prices.GBP.personal, 'GBP')}<small>{photo.sample ? 'Sample personal licence' : 'Personal licence'}</small></span></div>
-    </article>)}</section>
+    {gallery.length > 0 && <section className="collection-gallery" aria-labelledby="gallery-title">
+      <h2 id="gallery-title" tabIndex={-1}>{featured ? 'More from the collection' : 'Photographs'}</h2>
+      <div className="photo-grid">
+        {gallery.map((photo, index) => <PhotoCard key={photo.slug} photo={photo} eager={!featured && index < 3} />)}
+      </div>
+    </section>}
     {!photos.length && <p>No photos on this page. <Link href="/">Return to the first page</Link>.</p>}
-    <Pagination page={page} hasNext={hasNext} path="/"/>
-    <section className="note"><p className="eyebrow">A NOTE ABOUT THIS PREVIEW</p><h2>A beginning, with room to grow.</h2><p>Artwork labelled “Sample” is illustrative and is not photography by Timurs. Uploaded photographs have watermarked previews. Published uploads support test purchases once Stripe test credentials are configured. Licence descriptions remain placeholders.</p></section>
-  </>;
+    <Pagination page={page} hasNext={hasNext} path="/" />
+  </div>;
 }

@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import '@fontsource-variable/baskervville';
+import '@fontsource-variable/instrument-sans';
 import './globals.css';
+import './storefront.css';
 import MainNavigation from '../components/MainNavigation';
 import { isShopRuntime, isStagingRuntime } from '../lib/security';
 import { requireStagingAccess } from '../lib/staging-access';

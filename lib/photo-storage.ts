@@ -23,7 +23,7 @@ export async function makePreview(bytes: Buffer) {
   const tileWidth = Math.min(360, width), tileHeight = Math.min(180, height);
   const watermark = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${tileWidth}" height="${tileHeight}" viewBox="0 0 360 180"><text x="180" y="100" text-anchor="middle" font-family="sans-serif" font-size="29" font-weight="bold" fill="white" stroke="black" stroke-width=".6" opacity=".65" transform="rotate(-20 180 90)">TIMURS · PREVIEW</text></svg>`);
   const preview = await sharp(resized.data).composite([{ input: watermark, tile: true }]).jpeg({ quality: 82 }).toBuffer();
-  return { preview, width, height };
+  return { preview, width, height, originalWidth: meta.autoOrient.width, originalHeight: meta.autoOrient.height };
 }
 export async function storePhoto(id: string, original: Buffer, preview: Buffer, location: StorageLocation = LOCAL_STORAGE) {
   storageLocation(id, location);

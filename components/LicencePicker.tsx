@@ -88,8 +88,8 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
     }
   }
 
-  return <div className="purchase">
-    <label className="currency">Display currency
+  return <section className="purchase" aria-label="Licence and price">
+    <label className="currency">Currency
       <select disabled={pending} value={currency} onChange={event => setCurrency(event.target.value as Currency)}>
         {currencies.map(code => <option key={code}>{code}</option>)}
       </select>
@@ -98,18 +98,24 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
       <legend>Choose a {sample ? 'sample ' : ''}licence</legend>
       {(['personal', 'commercial'] as const).map(kind => <label className={`licence ${licence === kind ? 'selected' : ''}`} key={kind}>
         <input type="radio" disabled={pending} name="licence" value={kind} checked={licence === kind} onChange={() => setLicence(kind)}/>
-        <span><strong>{kind === 'personal' ? 'Personal' : 'Commercial'}</strong><small>{kind === 'personal' ? 'Illustrative: private enjoyment.' : 'Illustrative: business use.'}</small></span>
+        <span><strong>{kind === 'personal' ? 'Personal' : 'Commercial'}</strong><small>{kind === 'personal' ? 'Private use' : 'Business use'}</small></span>
         <b>{money(prices[currency][kind], currency)}</b>
       </label>)}
     </fieldset>
-    <p className="total" aria-live="polite">{sample ? 'Sample price' : 'Listed price'} <strong>{money(amount, currency)}</strong></p>
+    <p className="total" aria-live="polite">{sample ? 'Sample price' : 'Licence price'} <strong>{money(amount, currency)}</strong></p>
     {!sample && checkoutEnabled && available ? <form onSubmit={event => { event.preventDefault(); void checkout(); }}>
-      <p>{verifiedEmail ? <>Purchasing as <strong>{verifiedEmail}</strong>. To use another email, end this customer session first.</> : <>Guest checkout is welcome; no account is required. Use your account email if you want this purchase in your verified purchase history.</>}</p>
-      {!verifiedEmail && <label>Email for your test purchase<input type="email" disabled={pending} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254}/></label>}
-      <button className="primary-button" disabled={pending}>{pending ? 'Opening Stripe test checkout…' : 'Buy in Stripe test mode'}</button>
-      <p className="image-note">Use Stripe test payment details only. Check the private email outbox or your configured test inbox. Licence terms are demonstrations.</p>
-    </form> : <p className="image-note">{sample ? 'Sample artwork cannot be purchased.' : !checkoutEnabled ? 'Test checkout requires local Stripe test keys and webhook setup.' : 'This price is unavailable. Choose another currency or licence, or contact the seller.'}</p>}
-    <p><Link href="/purchases/recover">Resend purchase access</Link> · <Link href="/account/sign-in">Optional customer account</Link></p>
-    <p role="status">{message}</p>
-  </div>;
+      {verifiedEmail ? <p>Receipt and download for <strong>{verifiedEmail}</strong>.</p> :
+        <label className="purchase-email">Email for receipt and download
+          <input type="email" disabled={pending} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254}/>
+          <span>Guest checkout is available.</span>
+        </label>}
+      <button className="primary-button" disabled={pending}>{pending ? 'Opening Stripe test checkout…' : 'Buy licence'}</button>
+      <p className="checkout-note">Stripe test mode · No real payment · Demo licence terms</p>
+    </form> : <p className="checkout-note">{sample ? 'Sample artwork cannot be purchased.' : !checkoutEnabled ? 'Test checkout is unavailable.' : 'This price is unavailable. Choose another currency or licence, or contact the seller.'}</p>}
+    {!sample && <div className="purchase-links">
+      <Link href="/purchases/recover">Resend purchase access</Link>
+      <Link href={verifiedEmail ? '/account' : '/account/sign-in'}>{verifiedEmail ? 'My purchases' : 'Sign in or create an account'}</Link>
+    </div>}
+    <p className="purchase-status" role="status">{message}</p>
+  </section>;
 }

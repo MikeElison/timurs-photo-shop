@@ -29,7 +29,9 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
     const storage = uploadStorage(id);
     await storePhoto(id, bytes, processed.preview, storage);
     try {
-      await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices,storage) VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [id, fields.title, fields.collection, fields.description, processed.width, processed.height, fields.prices, storage]);
+      await db.query(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [id, fields.title, fields.collection, fields.description, processed.width,
+        processed.height, processed.originalWidth, processed.originalHeight, fields.prices, storage]);
     } catch (error) {
       // A lost response is not proof the INSERT failed. Keep the files if we
       // cannot establish that the database has no row referring to them.

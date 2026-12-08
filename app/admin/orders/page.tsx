@@ -53,6 +53,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     <Link href="/admin">← Administration</Link>
     <h1>Test orders</h1>
     <p>Amounts and licence terms are recorded at checkout. Times are shown in UK time.</p>
+    {stripeConfigured && <p><strong>Check payment</strong> appears on unresolved orders with a saved Stripe checkout.</p>}
     <nav aria-label="Order filters" className="order-filters">
       <Link href={ordersPath} aria-current={attentionOnly ? undefined : 'page'}>All orders</Link>
       <Link href={`${ordersPath}?filter=attention`} aria-current={attentionOnly ? 'page' : undefined}>Needs attention</Link>

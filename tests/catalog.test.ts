@@ -42,6 +42,7 @@ test('preview is resized, watermarked, metadata stripped; original buffer is unc
   const result = await makePreview(input);
   assert.deepEqual(input, before);
   assert.equal(result.width, 1600); assert.equal(result.height, 800);
+  assert.equal(result.originalWidth, 2400); assert.equal(result.originalHeight, 1200);
   const meta = await sharp(result.preview).metadata();
   assert.equal(meta.format, 'jpeg'); assert.equal(meta.exif, undefined);
   const raw = await sharp(result.preview).raw().toBuffer();
