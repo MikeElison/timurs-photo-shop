@@ -1,6 +1,6 @@
 # Meeting with Timurs — decisions, accounts and launch checklist
 
-Updated 8 December 2026. Tick completed tasks and record open decisions with an owner and target date in the meeting notes below. Use the [current shop guide](current-functionality.md) during the demonstration.
+Updated 8 December 2026. Tick completed tasks and record open decisions with an owner and target date in the meeting notes below. Keep the [step-by-step demo walkthrough](timurs-demo-walkthrough.md) and [current shop guide](current-functionality.md) open during the demonstration.
 
 Michael's password-protected staging shop uses Render, PostgreSQL, private S3 storage, Stripe sandbox and Resend. Michael has verified admin upload and publication, sandbox Checkout, the purchase email and PDF receipt, secure original download, and access to an earlier guest order after account verification. Staging sends real messages to Michael's designated test inbox and uses test payments. Payment recovery and the clearer Orders page are ready for staging verification. Timurs's own sandbox and production accounts are still to be set up.
 
