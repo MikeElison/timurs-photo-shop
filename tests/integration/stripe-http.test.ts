@@ -44,7 +44,7 @@ function stripeWithTransport(transport: typeof fetch) {
   return new Stripe('sk_test_synthetic', { httpClient: Stripe.createFetchHttpClient(transport), maxNetworkRetries: 0 });
 }
 
-test('Checkout SDK request uses all six catalogue prices, ignores submitted amounts, snapshots terms, and rejects unavailable photos', async () => {
+test('Checkout SDK request uses all six catalogue prices, snapshots purchase details, and rejects unavailable photos', async () => {
   const { id, email } = await fixture();
   const calls: { fields: URLSearchParams; headers: Headers }[] = [];
   let failure = false, unsafeURL = false;
@@ -72,6 +72,7 @@ test('Checkout SDK request uses all six catalogue prices, ignores submitted amou
       const order = (await db.query('SELECT * FROM orders WHERE id=$1', [orderId])).rows[0];
       assert.equal(order.amount, prices[currency][licence]);
       assert.equal(order.currency, currency);
+      assert.equal(order.photo_collection, 'Tests');
       assert.equal(order.licence_terms, TEST_LICENCES[licence]);
       assert.equal(order.status, 'pending');
       assert.ok(order.stripe_session_id);
@@ -183,6 +184,7 @@ test('signed webhook handler retrieves payment facts, rejects tampering/live/ove
     assert.equal(messages.rowCount, 1);
     assert.equal(messages.rows[0].delivered_at, null, 'Webhook commits the order and queues email without waiting for delivery');
     assert.match(messages.rows[0].body, /Access your purchase:/);
+    assert.doesNotMatch(messages.rows[0].body, /^Collection:/m, 'Orders placed before the migration have no collection snapshot');
   } finally { await cleanup(id, email); }
 });
 

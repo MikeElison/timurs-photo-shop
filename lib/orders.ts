@@ -17,13 +17,14 @@ export async function fulfilSession(session: Stripe.Checkout.Session) {
     if(order.status!=='paid') {
       if(order.status!=='pending' && order.status!=='checkout_failed') throw new Error('Order cannot be fulfilled.');
       const token=newToken();
+      const photoCollection = order.photo_collection ? `Collection: ${order.photo_collection}\n` : '';
       // Recover uncertain Checkout responses using the verified paid session,
       // even if the creating request failed before it saved the session ID.
       const paid = await client.query("UPDATE orders SET status='paid', stripe_session_id=$3, paid_at=now(), access_hash=$2, access_expires_at=now()+interval '30 days' WHERE id=$1 RETURNING paid_at",[order.id,hashToken(token),session.id]);
       await queueMail(client, {
         dedupeKey: `purchase:${order.id}`, recipient: order.email,
         subject: 'Your Timurs Photography test purchase and receipt',
-        body: `TEST PURCHASE — no real payment\nPurchased: ${paid.rows[0].paid_at.toUTCString()}\nOrder: ${order.id}\nPhoto: ${order.photo_title}\nLicence: ${order.licence}\nTerms: ${order.licence_terms}\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\nA PDF copy of this receipt is attached.\n\nAccess your purchase: ${appOrigin()}/purchases/access#token=${token}\nThis private link works for 30 days in this test environment. It can create fresh download links valid for five minutes. Keep it private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`,
+        body: `TEST PURCHASE — no real payment\nPurchased: ${paid.rows[0].paid_at.toUTCString()}\nOrder: ${order.id}\nPhoto: ${order.photo_title}\n${photoCollection}Licence: ${order.licence}\nTerms: ${order.licence_terms}\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\nA PDF copy of this receipt is attached.\n\nAccess your purchase: ${appOrigin()}/purchases/access#token=${token}\nThis private link works for 30 days in this test environment. It can create fresh download links valid for five minutes. Keep it private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`,
         receiptOrderId: order.id, validForSeconds: 30 * 86400,
       });
     }

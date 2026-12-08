@@ -72,7 +72,8 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
  try{
   await storePhoto(photoId,original,Buffer.from('synthetic preview'));
   await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices) VALUES($1,$2,$3,$4,360,180,$5)',[photoId,'Disposable purchase regression','Tests','Synthetic fixture',{GBP:{personal:1729,commercial:6500},EUR:{personal:1800,commercial:7800},USD:{personal:2000,commercial:8500}}]);
-  await db.query('INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,stripe_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[orderId,photoId,email,'Original title snapshot','personal','Original licence snapshot','GBP',1729,sessionId]);
+  await db.query('INSERT INTO orders(id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,stripe_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[orderId,photoId,email,'Original title snapshot','Tests','personal','Original licence snapshot','GBP',1729,sessionId]);
+  await db.query("UPDATE photos SET collection='Renamed collection' WHERE id=$1", [photoId]);
   for(const bad of [{...session,livemode:true},{...session,payment_status:'unpaid'},{...session,amount_total:1},{...session,currency:'usd'},{...session,metadata:{order_id:randomUUID()}}])await assert.rejects(fulfilSession(bad as Stripe.Checkout.Session));
   assert.equal((await db.query('SELECT status FROM orders WHERE id=$1',[orderId])).rows[0].status,'pending');
   assert.equal(await purchaseByToken(newToken()),undefined);assert.equal(await issueDownload(newToken()),undefined);
@@ -84,6 +85,8 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
   await deliverOutbox({messageId:mailId});await deliverOutbox({messageId:mailId});
   const localMail=await readFile(path.join('.local-data/mail',`${mailId}.txt`),'utf8');
   assert.ok(localMail.includes(token));assert.match(localMail,/\nDate: .+ GMT\n/);
+  assert.match(localMail,/\nPhoto: Original title snapshot\nCollection: Tests\n/);
+  assert.doesNotMatch(localMail,/Renamed collection/);
   assert.match(localMail,/\nAttachment: .+\.pdf/);
   const pdf = await readFile(path.join('.local-data/mail',`${mailId}.pdf`));
   assert.equal(pdf.subarray(0,5).toString(),'%PDF-');

@@ -8,6 +8,7 @@ const bold = require.resolve('@expo-google-fonts/noto-sans/700Bold/NotoSans_700B
 export type PaidReceipt = {
   id: string;
   photo_title: string;
+  photo_collection: string | null;
   licence: string;
   licence_terms: string;
   amount: number;
@@ -49,6 +50,7 @@ export async function makeReceiptPdf(order: PaidReceipt): Promise<Buffer> {
       detail('PURCHASE DATE (UTC)', order.paid_at.toISOString().replace('T', ' ').slice(0, 19));
       detail('BUYER EMAIL', order.email);
       detail('PHOTOGRAPH', order.photo_title);
+      if (order.photo_collection) detail('COLLECTION', order.photo_collection);
       detail('LICENCE', order.licence === 'commercial' ? 'Commercial' : 'Personal');
 
       doc.moveDown(0.45);

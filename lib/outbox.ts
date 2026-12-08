@@ -41,7 +41,7 @@ async function claim(transports: MailTransport[], messageId: string | null) {
 
 async function prepareAttachment(message: ClaimedMail) {
   if (!message.receipt_order_id || message.receipt_pdf) return true;
-  const receipt = await db.query<PaidReceipt>(`SELECT id,photo_title,licence,licence_terms,amount,currency,email,paid_at
+  const receipt = await db.query<PaidReceipt>(`SELECT id,photo_title,photo_collection,licence,licence_terms,amount,currency,email,paid_at
     FROM orders WHERE id=$1 AND status='paid'`, [message.receipt_order_id]);
   if (!receipt.rowCount) throw new MailDeliveryError('receipt_unavailable', false);
   const pdf = await makeReceiptPdf(receipt.rows[0]);

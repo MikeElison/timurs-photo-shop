@@ -73,8 +73,8 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       // A unique attempt ID lets concurrent requests converge on one order.
       // The revision check covers a price/publication change during this request.
       const result = await db.query<CheckoutOrder>(`INSERT INTO orders
-        (id,photo_id,email,photo_title,licence,licence_terms,currency,amount,checkout_attempt_id,checkout_verified_email)
-        SELECT $1,id,$2,title,$3,$4,$5,$6,$7,$8 FROM photos WHERE id=$9 AND published AND revision=$10
+        (id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,checkout_attempt_id,checkout_verified_email)
+        SELECT $1,id,$2,title,collection,$3,$4,$5,$6,$7,$8 FROM photos WHERE id=$9 AND published AND revision=$10
         ON CONFLICT (checkout_attempt_id) DO NOTHING RETURNING ${orderFields}`,
         [randomUUID(), email, licence, TEST_LICENCES[licence], currency, amount, attemptId, verified, photoId, photo.revision]);
       order = result.rows[0] ?? await findAttempt(attemptId);
