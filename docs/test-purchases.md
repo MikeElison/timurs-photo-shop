@@ -96,6 +96,8 @@ Photo detail pages show original dimensions and aspect ratio when recorded. Uplo
 
 In **Admin → Your collection**, choose **Use as lead photo** on a published photo. It stays first as more photos are uploaded. Clearing the selection or returning that photo to draft restores the automatic choice of the newest published upload.
 
+Use **Unpublish photo** for everyday withdrawal. It returns the photo to draft, blocks new checkouts, and preserves downloads for previous purchases. A checkout already open in Stripe can still complete. To restore the listing, select **Published** in the photo's **Visibility** field and save.
+
 ### Reset uploaded test photos
 
 Use this only to reset a test catalogue. On your Mac, run `npm run db:start`, then `npm run photos:reset:test -- --local` to see the local counts. In the Render staging web service's Shell, use `npm run photos:reset:test -- --staging` to see the staging counts. Add `--apply` to permanently remove the selected catalogue's original and preview files and retire their past downloads. Existing orders and receipts remain available. The commands use the corresponding environment and apply to both published photos and drafts. The Render service needs migrations 012 and 013 and the code for the reset command.

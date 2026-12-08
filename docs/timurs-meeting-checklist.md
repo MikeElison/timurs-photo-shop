@@ -1,6 +1,6 @@
 # Meeting with Timurs — decisions, accounts and launch checklist
 
-Updated 8 December 2026. Tick completed tasks and record open decisions with an owner and target date in the meeting notes below.
+Updated 8 December 2026. Tick completed tasks and record open decisions with an owner and target date in the meeting notes below. Use the [current shop guide](current-functionality.md) during the demonstration.
 
 Michael's password-protected staging shop uses Render, PostgreSQL, private S3 storage, Stripe sandbox and Resend. Michael has verified admin upload and publication, sandbox Checkout, the purchase email and PDF receipt, secure original download, and access to an earlier guest order after account verification. Staging sends real messages to Michael's designated test inbox and uses test payments. Payment recovery and the clearer Orders page are ready for staging verification. Timurs's own sandbox and production accounts are still to be set up.
 
@@ -61,7 +61,8 @@ Done when: there is an upload-ready launch collection and a clearly defined prod
 - [ ] Define commercial-use rights: allowed business uses, client work, seats/users, duration, territory, print/use limits, and prohibited uses. Decide whether any uses need a separate negotiated licence.
 - [ ] Read the Personal and Commercial drafts from **Photo licences** in the shop footer. Confirm which terms Timurs wants, including non-exclusivity, copyright ownership, duration, territory, social use, credit and use for third-party clients. Have the final wording reviewed before live sales.
 - [ ] Agree who can approve refunds and handle disputes. Walk through a duplicate purchase, the wrong file, a full refund, a partial refund and an open dispute. For each, record what happens to future download links and the licence, what the customer is told, and when access can be restored. Refer unsettled policy or licence questions to the appropriate adviser.
-- [ ] Agree the repeat-download policy and what happens if a photo is later withdrawn. Current 30-day purchase links and five-minute download URLs are provisional test settings.
+- [ ] Agree the repeat-download policy for a photo that is withdrawn permanently, including who can approve withdrawal, whether past buyers keep access and how they are contacted. Routine **Unpublish photo** preserves past buyers’ downloads. The current 30-day purchase links and five-minute download URLs are test settings.
+- [ ] Decide whether Timurs needs **Delete unsold draft** for duplicates or mistaken uploads. If added, it needs explicit confirmation and a check for associated orders or open checkouts. Agree who can handle exceptions for photos already sold.
 - [ ] Prepare sale terms, a published privacy notice, and a support/refund process using the actual seller, services, and operating policies.
 - [ ] Review the immediate-download consent/cancellation wording and how the app must record it and include it in confirmation emails. Avoid a blanket “digital downloads are never refundable” policy.
 
@@ -97,13 +98,13 @@ Done when: the launch countries and tax/record-keeping requirements are confirme
 - [ ] Agree requirements and choose suitable application hosting, managed PostgreSQL, private object storage, and transactional email services with Michael. Provider selection can follow the meeting once volume/budget are known.
 - [ ] Set up the selected production accounts in Timurs's ownership and invite Michael with the minimum useful project permissions.
 - [ ] Michael configures the sending domain and provider-required DNS records, including SPF/DKIM and an appropriate DMARC policy; test real delivery to representative inboxes.
-- [ ] Agree backup retention and ownership of a separate copy of the original photo collection. GitHub backs up code, not the uploaded files or database.
+- [ ] Agree backup retention, whether to enable bucket versioning for recovery, and who keeps a separate copy of the original collection. GitHub backs up the code. Give permanent storage cleanup to the person responsible for maintenance.
 
 Done when: domain control, delegated access, the budget, billing ownership, and provider-selection authority are agreed. Actual provider provisioning and DNS propagation may follow later.
 
 ## 7. Customer experience and everyday administration — Timurs demonstrates his needs
 
-- [ ] Have Timurs try the staging administration himself. Ask him to sign in, upload, set GBP prices, review currency suggestions, publish, edit and unpublish. Record anything confusing.
+- [ ] Have Timurs try the staging administration himself. Ask him to sign in, upload, set GBP prices, review currency suggestions, publish and edit. Demonstrate **Unpublish photo** as the routine way to take a photo off sale, then republish it through **Visibility** when ready. Record anything confusing.
 - [x] Timurs confirmed guest checkout and optional verified accounts with purchase history, repeat downloads, and access to earlier guest purchases after verification of the matching email.
 - [ ] Review a purchase email and PDF receipt together. Confirm the final seller details, receipt wording and support address.
 - [ ] Review the shop on a phone and a laptop. Pin a featured photograph in **Admin → Your collection**, approve the visual direction, and agree when to hide sample artwork from the customer gallery.

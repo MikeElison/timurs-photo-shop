@@ -37,6 +37,12 @@ export function photoFields(form: FormData) {
 }
 export const isPhotoId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 
+export function parsePhotoRevision(value: FormDataEntryValue | null) {
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,9}$/.test(value)) return undefined;
+  const revision = Number(value);
+  return revision <= 2147483647 ? revision : undefined;
+}
+
 export function uploadFile(value: FormDataEntryValue | null): File {
   if (!(value instanceof File) || value.size === 0 || value.size > MAX_UPLOAD_BYTES) {
     throw new InputError('Choose a JPEG or PNG up to 20 MiB.');

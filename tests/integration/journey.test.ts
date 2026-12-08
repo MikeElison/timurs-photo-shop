@@ -71,7 +71,7 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
  const adminToken=newToken();
  try{
   await storePhoto(photoId,original,Buffer.from('synthetic preview'));
-  await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices) VALUES($1,$2,$3,$4,360,180,$5)',[photoId,'Disposable purchase regression','Tests','Synthetic fixture',{GBP:{personal:1729,commercial:6500},EUR:{personal:1800,commercial:7800},USD:{personal:2000,commercial:8500}}]);
+  await db.query('INSERT INTO photos(id,title,collection,description,width,height,prices,published) VALUES($1,$2,$3,$4,360,180,$5,true)',[photoId,'Disposable purchase regression','Tests','Synthetic fixture',{GBP:{personal:1729,commercial:6500},EUR:{personal:1800,commercial:7800},USD:{personal:2000,commercial:8500}}]);
   await db.query('INSERT INTO orders(id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,stripe_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[orderId,photoId,email,'Original title snapshot','Tests','personal','Original licence snapshot','GBP',1729,sessionId]);
   await db.query("UPDATE photos SET collection='Renamed collection' WHERE id=$1", [photoId]);
   for(const bad of [{...session,livemode:true},{...session,payment_status:'unpaid'},{...session,amount_total:1},{...session,currency:'usd'},{...session,metadata:{order_id:randomUUID()}}])await assert.rejects(fulfilSession(bad as Stripe.Checkout.Session));
@@ -99,17 +99,36 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
   assert.equal(savedPdf.headers.get('cache-control'), 'private, no-store');
   assert.equal(savedPdf.headers.get('content-type'), 'application/pdf');
   assert.deepEqual(Buffer.from(await savedPdf.arrayBuffer()), pdf);
-  await db.query("UPDATE photos SET title='Changed title',prices='{}'::jsonb WHERE id=$1",[photoId]);
+  await db.query("UPDATE photos SET title='Changed title',prices='{}'::jsonb,revision=revision+1 WHERE id=$1",[photoId]);
   const order=await purchaseByToken(token);assert.equal(order.photo_title,'Original title snapshot');assert.equal(order.amount,1729);assert.equal(order.licence_terms,'Original licence snapshot');
   const details = (origin = base) => fetch(`${base}/purchases/access/details`, {method:'POST',headers:{Origin:origin},body:new URLSearchParams({token})});
   const receipt = await details();assert.equal(receipt.status,200);assert.equal(receipt.headers.get('cache-control'),'private, no-store');assert.deepEqual(await receipt.json(),order);
   assert.equal((await details('https://example.invalid')).status,403);
   assert.ok((await (await fetch(`${base}/purchases/access?token=${token}`)).text()).includes('Original title snapshot'));
   const download=await issueDownload(token);assert.ok(download);assert.ok(await downloadEntitlement(download));
+  const previewUrl = `${base}/previews/${photoId}`;
+  assert.equal((await fetch(previewUrl, { redirect: 'manual' })).status, 200);
+  const unpublish = (revision: string, cookie?: string) => fetch(`${base}/admin/photos/unpublish`, {
+    method: 'POST', redirect: 'manual', headers: { Origin: base, ...(cookie ? { Cookie: cookie } : {}) },
+    body: new URLSearchParams({ photoId, revision, page: '2' }),
+  });
+  const adminCookie = `timurs_admin=${adminToken}`;
+  assert.equal((await unpublish('2')).status, 307);
+  assert.match((await unpublish('1', adminCookie)).headers.get('location') ?? '', /unpublish=changed/);
+  assert.equal((await fetch(previewUrl, { redirect: 'manual' })).status, 200);
+  const unpublished = await unpublish('2', adminCookie);
+  assert.equal(unpublished.status, 303);
+  assert.equal(unpublished.headers.get('location'), `${base}/admin?page=2&unpublish=done`);
+  const photo = (await db.query('SELECT published,featured,revision FROM photos WHERE id=$1', [photoId])).rows[0];
+  assert.deepEqual(photo, { published: false, featured: false, revision: 3 });
+  assert.equal((await fetch(previewUrl, { redirect: 'manual' })).status, 307);
+  assert.equal((await fetch(previewUrl, { headers: { Cookie: adminCookie }, redirect: 'manual' })).status, 200);
+  assert.match(await (await fetch(`${base}/photos/photo-${photoId}`)).text(), /Photo not found\./);
   const response=await fetch(`${base}/downloads/${download}`);assert.equal(response.status,200,response.status===200?'':await response.clone().text());assert.equal(response.headers.get('cache-control'),'private, no-store');assert.ok(response.headers.get('content-disposition')?.startsWith('attachment;'));assert.deepEqual(Buffer.from(await response.arrayBuffer()),original);
   assert.equal((await fetch(`${base}/downloads/${newToken()}`)).status,404);
   await db.query("UPDATE download_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=$1",[hashToken(download!)]);assert.equal(await downloadEntitlement(download),undefined);assert.equal((await fetch(`${base}/downloads/${download}`)).status,404);
   const again=await issueDownload(token);assert.ok(again);assert.notEqual(again,download);
+  assert.deepEqual(Buffer.from(await (await fetch(`${base}/downloads/${again}`)).arrayBuffer()), original);
   await db.query("UPDATE orders SET status='pending' WHERE id=$1",[orderId]);assert.equal(await downloadEntitlement(again),undefined);assert.equal(await purchaseByToken(token),undefined);
   await db.query("UPDATE orders SET status='paid',access_expires_at=now()-interval '1 second' WHERE id=$1",[orderId]);assert.equal(await issueDownload(token),undefined);assert.equal(await purchaseByToken(token),undefined);
   assert.equal((await details()).status,404);

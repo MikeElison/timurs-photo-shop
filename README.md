@@ -1,6 +1,8 @@
 # Timurs’s photography shop
 
-A local Next.js/TypeScript prototype with a gallery, photo-details pages, and simple photo administration backed by PostgreSQL. Administrator sign-in, Stripe test Checkout integration, order records, a private local purchase-email outbox, and secure original downloads are implemented. Optional email-verified customer accounts, private purchase history, repeat downloads, and guest access recovery are implemented locally. Guest checkout remains available. Stripe credentials are required to exercise a real test transaction. Purchase emails include a PDF test receipt. The email worker defaults to a private local outbox and supports opt-in delivery to one development inbox through Resend. Deployment remains future work.
+A Next.js and TypeScript photography shop backed by PostgreSQL. The shop runs locally and on password-protected Render staging with Stripe test payments, purchase emails and PDF receipts, and secure downloads. Guests can buy without registering. Optional verified accounts show earlier purchases made using the matching email address.
+
+See **[Current shop guide](docs/current-functionality.md)** for what Timurs and buyers can do today and what needs to be agreed before launch.
 
 See **[Local sign-in and test purchases](docs/test-purchases.md)** for first sign-in, Stripe setup, and [email delivery and retries](docs/test-purchases.md#email-delivery-and-retries).
 

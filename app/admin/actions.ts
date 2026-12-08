@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { db } from '../../lib/db';
 import { requireAdmin } from '../../lib/admin-access';
-import { photoFields, InputError, isPhotoId, uploadFile } from '../../lib/catalog-validation';
+import { photoFields, InputError, isPhotoId, parsePhotoRevision, uploadFile } from '../../lib/catalog-validation';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
 import { uploadStorage } from '../../lib/object-storage';
 export type ActionState = { message: string; ok?: boolean; revision?: number; conflict?: boolean };
@@ -49,8 +49,8 @@ export async function updatePhoto(_previous: ActionState, form: FormData): Promi
   try {
     const id = form.get('id');
     if (typeof id !== 'string' || !isPhotoId(id)) throw new InputError('Invalid photo identifier.');
-    const revision = form.get('revision');
-    if (typeof revision !== 'string' || !/^[1-9][0-9]{0,9}$/.test(revision) || Number(revision) > 2147483647) {
+    const revision = parsePhotoRevision(form.get('revision'));
+    if (revision === undefined) {
       return { message: 'Reload the collection to edit this photo.', conflict: true };
     }
     const fields = photoFields(form);
