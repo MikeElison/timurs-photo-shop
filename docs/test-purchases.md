@@ -82,7 +82,7 @@ Without both keys configured, the site explains that test checkout is unavailabl
 ## 3. Exercise the full journey
 
 1. Sign in as administrator, upload a photo, choose prices, and publish it. The original three sample illustrations cannot be purchased.
-2. Open that photo's public details page. Choose the currency and licence, enter a test buyer email if checking out as a guest, and click **Buy licence**. The panel identifies the checkout as Stripe test mode.
+2. Open that photo's public details page. Choose the currency and licence, read and accept the selected licence draft, enter a test buyer email if checking out as a guest, and click **Buy licence**. The footer links to both drafts. Earlier orders keep their recorded licence wording.
 3. On Stripe's test Checkout page, use [Stripe's documented test details](https://docs.stripe.com/testing), such as `4242 4242 4242 4242`, a future expiry, and any three-digit CVC. No real card or funds are involved.
 4. Wait for the verified webhook to mark the order paid. The browser's return page never grants access itself.
 5. In administration, inspect **Orders** and **Email outbox**. A paid order queues one purchase email with a PDF receipt. With the local transport, the worker writes matching `.txt` and `.pdf` files to `.local-data/mail/`. The protected outbox also offers **Download PDF receipt**.

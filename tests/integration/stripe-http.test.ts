@@ -7,7 +7,8 @@ import { db } from '../../lib/db';
 import { storePhoto, removePhoto } from '../../lib/photo-storage';
 import { handleCheckout } from '../../lib/checkout-http';
 import { handleStripeWebhook } from '../../lib/stripe-webhook-http';
-import { TEST_LICENCES, hashToken, newToken } from '../../lib/security';
+import { hashToken, newToken } from '../../lib/security';
+import { LICENCE_DRAFT_VERSION, licenceSnapshot } from '../../lib/licences';
 import { checkDuePayments, queuePaymentCheck } from '../../lib/payment-recovery';
 import { downloadEntitlement, fulfilSession, issueDownload } from '../../lib/orders';
 
@@ -39,7 +40,7 @@ function checkoutRequest(id: string, email: string, fields: Record<string, strin
   const currency = fields.currency ?? 'GBP', licence = fields.licence ?? 'personal';
   const expectedAmount = prices[currency as keyof typeof prices]?.[licence as 'personal' | 'commercial'] ?? 1729;
   return new Request(`${base}/api/checkout`, { method: 'POST', headers: { host: '127.0.0.1:3000', origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
-    photoId: id, email, currency, licence, attemptId: randomUUID(), expectedAmount: String(expectedAmount), ...fields,
+    photoId: id, email, currency, licence, attemptId: randomUUID(), expectedAmount: String(expectedAmount), licenceVersion: LICENCE_DRAFT_VERSION, ...fields,
   }) });
 }
 function stripeWithTransport(transport: typeof fetch) {
@@ -99,6 +100,7 @@ test('payment recovery fulfils one verified payment, closes unpaid sessions and 
     const mail = await db.query('SELECT body,receipt_order_id FROM email_outbox WHERE recipient=$1', [email]);
     assert.equal(mail.rowCount, 1);
     assert.equal(mail.rows[0].receipt_order_id, paid.orderId);
+    assert.ok(mail.rows[0].body.includes(licenceSnapshot('personal')));
     const token = /#token=([a-f0-9]{64})/.exec(mail.rows[0].body)![1];
     assert.equal((await downloadEntitlement(await issueDownload(token))).photo_id, id);
 
@@ -184,11 +186,13 @@ test('Checkout SDK request uses all six catalogue prices, snapshots purchase det
       assert.equal(order.amount, prices[currency][licence]);
       assert.equal(order.currency, currency);
       assert.equal(order.photo_collection, 'Tests');
-      assert.equal(order.licence_terms, TEST_LICENCES[licence]);
+      assert.equal(order.licence_terms, licenceSnapshot(licence));
       assert.equal(order.status, 'pending');
       assert.ok(order.stripe_session_id);
     }
     const count = calls.length;
+    assert.equal((await handleCheckout(checkoutRequest(id, email, { licenceVersion: '' }), () => stripe)).status, 400);
+    assert.equal((await handleCheckout(checkoutRequest(id, email, { licenceVersion: 'older-draft' }), () => stripe)).status, 409);
     assert.equal((await handleCheckout(checkoutRequest(id, 'bad-email'), () => stripe)).status, 400);
     assert.equal((await handleCheckout(checkoutRequest(id, email, { currency: 'CAD' }), () => stripe)).status, 400);
     assert.equal((await handleCheckout(checkoutRequest(id, email, {}, 'https://example.invalid'), () => stripe)).status, 403);
@@ -271,7 +275,7 @@ test('signed webhook handler retrieves payment facts, rejects tampering/live/ove
   const send = (request = eventRequest()) => handleStripeWebhook(request, () => stripe, secret);
   const status = async () => (await db.query('SELECT status FROM orders WHERE id=$1', [orderId])).rows[0].status;
   try {
-    await db.query('INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,stripe_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)', [orderId, id, email, 'Snapshot title', 'personal', TEST_LICENCES.personal, 'GBP', prices.GBP.personal, sessionId]);
+    await db.query('INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,stripe_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)', [orderId, id, email, 'Snapshot title', 'personal', 'Earlier demo licence', 'GBP', prices.GBP.personal, sessionId]);
     assert.equal((await send(eventRequest(undefined, false, true))).status, 400);
     assert.equal((await send(eventRequest(undefined, false, false, true))).status, 400);
     assert.equal((await send(eventRequest(undefined, true))).status, 400);
@@ -295,6 +299,7 @@ test('signed webhook handler retrieves payment facts, rejects tampering/live/ove
     assert.equal(messages.rowCount, 1);
     assert.equal(messages.rows[0].delivered_at, null, 'Webhook commits the order and queues email without waiting for delivery');
     assert.match(messages.rows[0].body, /Access your purchase:/);
+    assert.match(messages.rows[0].body, /Earlier demo licence/);
     assert.doesNotMatch(messages.rows[0].body, /^Collection:/m, 'Orders placed before the migration have no collection snapshot');
   } finally { await cleanup(id, email); }
 });

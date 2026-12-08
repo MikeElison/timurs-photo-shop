@@ -78,7 +78,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         </dl>
         {order.payment_issue && <p>{paymentIssues[order.payment_issue]}</p>}
         {order.status === 'expired' && <p>This checkout expired unpaid. The buyer can start a new checkout.</p>}
-        {order.status === 'paid' && <details><summary>Purchased licence text</summary><p>{order.licence_terms}</p></details>}
+        {order.status === 'paid' && <details><summary>Purchased licence text</summary><p className="licence-terms">{order.licence_terms}</p></details>}
         {order.status !== 'paid' && order.status !== 'expired' && <div className="order-actions">
           {order.payment_checked_at && <span>Last checked <time dateTime={order.payment_checked_at.toISOString()}>{ukTime.format(order.payment_checked_at)}</time></span>}
           {order.has_checkout && stripeConfigured && <form action="/admin/orders/check" method="post">

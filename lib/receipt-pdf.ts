@@ -60,6 +60,14 @@ export async function makeReceiptPdf(order: PaidReceipt): Promise<Buffer> {
       doc.fontSize(21).text(`${(order.amount / 100).toFixed(2)} ${order.currency}`, 69, amountY + 26, { width: width - 30 });
       doc.x = 54;
       doc.y = amountY + 82;
+      const termsHeight = doc.font(regular).fontSize(11).heightOfString(order.licence_terms, { width, lineGap: 2 });
+      if (doc.y + termsHeight + 76 > doc.page.maxY()) {
+        doc.font(regular).fontSize(9).fillColor(muted).text('Your recorded licence terms follow on the next page.');
+        doc.addPage();
+        doc.font(bold).fontSize(16).fillColor(green).text('Timurs Photography');
+        doc.moveDown(0.8);
+        detail('ORDER NUMBER', order.id);
+      }
       detail('PURCHASED LICENCE TERMS', order.licence_terms);
       doc.moveDown(0.7).font(regular).fontSize(9).fillColor(muted)
         .text('Keep this receipt for your records. Use the separate link in your purchase email to access the original.');

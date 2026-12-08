@@ -58,7 +58,7 @@ Done when: there is an upload-ready launch collection and a clearly defined prod
 
 - [ ] Define personal-use rights: printing, personal devices/social posts, attribution, and sharing restrictions.
 - [ ] Define commercial-use rights: allowed business uses, client work, seats/users, duration, territory, print/use limits, and prohibited uses. Decide whether any uses need a separate negotiated licence.
-- [ ] Decide whether licences are non-exclusive and whether copyright stays with Timurs; have the final wording reviewed. Current app licence text is explicitly TEST wording.
+- [ ] Read the Personal and Commercial drafts from **Photo licences** in the shop footer. Confirm which terms Timurs wants, including non-exclusivity, copyright ownership, duration, territory, social use, credit and use for third-party clients. Have the final wording reviewed before live sales.
 - [ ] Agree who can approve refunds and handle disputes. Walk through a duplicate purchase, the wrong file, a full refund, a partial refund and an open dispute. For each, record what happens to future download links and the licence, what the customer is told, and when access can be restored. Refer unsettled policy or licence questions to the appropriate adviser.
 - [ ] Agree the repeat-download policy and what happens if a photo is later withdrawn. Current 30-day purchase links and five-minute download URLs are provisional test settings.
 - [ ] Prepare sale terms, privacy notice, and a support/refund process using the actual seller, services, and operating policies.

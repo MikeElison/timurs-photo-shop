@@ -38,7 +38,3 @@ export function shopHeaders(headers: Headers, mutation = false) {
   return headers.get('host') === new URL(origin).host &&
     (!mutation || headers.get('origin') === origin) && (!isStagingRuntime() || hasStagingAccess(headers));
 }
-export const TEST_LICENCES = {
-  personal: 'TEST LICENCE v1: private personal use only. Demonstration terms; not a production licence.',
-  commercial: 'TEST LICENCE v1: illustrative business-use licence. Demonstration terms; final commercial rights remain to be agreed.',
-};

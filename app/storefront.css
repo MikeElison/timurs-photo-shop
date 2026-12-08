@@ -135,6 +135,13 @@
 .purchase .licence input { accent-color: var(--green); margin: 0; }
 .purchase .licence small { margin: .1rem 0 0; color: var(--muted); font-size: .75rem; }
 .purchase .licence b { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.licence-preview summary { font-size: .88rem; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
+.purchase .licence-preview p { font-size: .86rem; }
+.licence-terms { white-space: pre-line; line-height: 1.55; }
+.purchase .licence-acceptance { display: flex; align-items: start; gap: .65rem; padding-block: .45rem .9rem; font-size: .88rem; line-height: 1.45; }
+.purchase .licence-acceptance input { flex: none; accent-color: var(--green); margin: .2em 0 0; }
+.licence-page { max-width: 46rem; line-height: 1.6; }
+.licence-page h2 { margin-top: 2rem; line-height: 1.25; }
 .purchase .total {
   display: flex;
   justify-content: space-between;

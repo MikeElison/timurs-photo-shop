@@ -15,7 +15,7 @@ export default function PurchaseReceipt({ order, token }: { order: PurchaseRecei
     <h1>{order.photo_title}</h1>
     <p>Order {order.id}</p>
     <p>{order.licence} licence · {(order.amount / 100).toFixed(2)} {order.currency}</p>
-    <p>{order.licence_terms}</p>
+    <details className="licence-preview"><summary>View purchased licence</summary><p className="licence-terms">{order.licence_terms}</p></details>
     <form action="/purchases/download" method="post">
       <input type="hidden" name="token" value={token}/>
       <button className="primary-button">Download original</button>

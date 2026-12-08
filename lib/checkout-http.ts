@@ -5,14 +5,14 @@ import { db } from './db';
 import { findUploaded } from './catalog';
 import { isPhotoId, isSalePrice } from './catalog-validation';
 import { stripeClient } from './stripe';
-import { appOrigin, isShopRuntime, shopHeaders, normalizeEmail, TEST_LICENCES } from './security';
+import { appOrigin, isShopRuntime, shopHeaders, normalizeEmail } from './security';
+import { LICENCE_DRAFT_VERSION, licenceSnapshot, type LicenceKind } from './licences';
 import { customerIdentity, CUSTOMER_COOKIE } from './customers';
 import { currencies, money, type Currency } from './photos';
 
-type Licence = keyof typeof TEST_LICENCES;
-const orderFields = 'id, photo_id, email, licence, currency, amount, photo_title, status, stripe_session_id, created_at, checkout_verified_email';
+const orderFields = 'id, photo_id, email, licence, licence_terms, currency, amount, photo_title, status, stripe_session_id, created_at, checkout_verified_email';
 type CheckoutOrder = {
-  id: string; photo_id: string; email: string; licence: Licence; currency: Currency;
+  id: string; photo_id: string; email: string; licence: LicenceKind; licence_terms: string; currency: Currency;
   amount: number; photo_title: string; status: string; stripe_session_id: string | null;
   created_at: Date; checkout_verified_email: boolean;
 };
@@ -35,13 +35,17 @@ export async function handleCheckout(request: Request, client = stripeClient) {
   catch { return errorResponse('Enter a valid checkout form.', 400); }
 
   const photoId = form.get('photoId'), attemptId = form.get('attemptId');
-  const currency = form.get('currency') as Currency, licence = form.get('licence') as Licence;
+  const currency = form.get('currency') as Currency, licence = form.get('licence') as LicenceKind;
   const shown = form.get('expectedAmount');
   if (typeof photoId !== 'string' || !isPhotoId(photoId) || typeof attemptId !== 'string' || !isPhotoId(attemptId) ||
       !currencies.includes(currency) || (licence !== 'personal' && licence !== 'commercial') ||
       typeof shown !== 'string' || !/^[0-9]{1,8}$/.test(shown)) {
     return errorResponse('Choose a valid photo, currency, and licence. Reload the photo page if it was already open.', 400);
   }
+  const acceptedVersion = form.get('licenceVersion');
+  if (!acceptedVersion) return errorResponse('Accept the selected licence draft before continuing.', 400);
+  if (acceptedVersion !== LICENCE_DRAFT_VERSION) return errorResponse('The licence draft has changed. Reload the photo page to review the current terms.', 409);
+  const terms = licenceSnapshot(licence);
   const expectedAmount = Number(shown);
 
   // The verified session controls the email regardless of the form contents.
@@ -76,7 +80,7 @@ export async function handleCheckout(request: Request, client = stripeClient) {
         (id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,checkout_attempt_id,checkout_verified_email)
         SELECT $1,id,$2,title,collection,$3,$4,$5,$6,$7,$8 FROM photos WHERE id=$9 AND published AND revision=$10
         ON CONFLICT (checkout_attempt_id) DO NOTHING RETURNING ${orderFields}`,
-        [randomUUID(), email, licence, TEST_LICENCES[licence], currency, amount, attemptId, verified, photoId, photo.revision]);
+        [randomUUID(), email, licence, terms, currency, amount, attemptId, verified, photoId, photo.revision]);
       order = result.rows[0] ?? await findAttempt(attemptId);
       if (!order) return errorResponse('The listing changed. Reload the photo page and review it before continuing.', 409);
     }
@@ -89,6 +93,9 @@ export async function handleCheckout(request: Request, client = stripeClient) {
     }
     if (order.status === 'expired') {
       return errorResponse('This checkout expired. Choose Buy again to start a new checkout.', 409, true);
+    }
+    if (order.licence_terms !== terms) {
+      return errorResponse('This checkout used earlier licence terms. Review the current draft before starting a new checkout.', 409, true);
     }
 
     let session;
