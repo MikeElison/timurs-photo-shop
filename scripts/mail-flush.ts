@@ -3,6 +3,8 @@ import { setTimeout } from 'node:timers/promises';
 import { deliverOutbox } from '../lib/outbox';
 import { db } from '../lib/db';
 import { appOrigin } from '../lib/security';
+import { checkDuePayments } from '../lib/payment-recovery';
+import { stripePaymentClient, stripeSandboxKeyConfigured } from '../lib/stripe';
 
 const staging = process.env.STAGING_MODE === '1';
 if (!staging) nextEnv.loadEnvConfig(process.cwd(), true);
@@ -11,12 +13,7 @@ const shutdown = new AbortController();
 process.once('SIGINT', () => shutdown.abort());
 process.once('SIGTERM', () => shutdown.abort());
 
-try {
-  appOrigin();
-  if (staging) {
-    if (process.env.MAIL_TRANSPORT !== 'resend') throw new Error('Staging requires the Resend transport.');
-  } else if (process.env.LOCAL_CATALOG !== '1') throw new Error('Enable LOCAL_CATALOG=1 first.');
-  if (watching) console.log('Email worker running. Press Ctrl+C to stop.');
+async function processMail() {
   do {
     try {
       const processed = await deliverOutbox();
@@ -28,4 +25,27 @@ try {
     }
     if (watching && !shutdown.signal.aborted) await setTimeout(2000, undefined, { signal: shutdown.signal }).catch(() => {});
   } while (watching && !shutdown.signal.aborted);
+}
+
+async function watchPayments() {
+  if (!stripeSandboxKeyConfigured()) {
+    if (staging) console.log('Payment recovery is paused. Set the Stripe sandbox API key on the worker.');
+    return;
+  }
+  const stripe = stripePaymentClient();
+  console.log('Stripe sandbox payment recovery running.');
+  while (!shutdown.signal.aborted) {
+    try { await checkDuePayments(stripe); }
+    catch { console.error('Payment recovery could not update orders. Check PostgreSQL and migrations.'); }
+    await setTimeout(30_000, undefined, { signal: shutdown.signal }).catch(() => {});
+  }
+}
+
+try {
+  appOrigin();
+  if (staging) {
+    if (process.env.MAIL_TRANSPORT !== 'resend') throw new Error('Staging requires the Resend transport.');
+  } else if (process.env.LOCAL_CATALOG !== '1') throw new Error('Enable LOCAL_CATALOG=1 first.');
+  if (watching) console.log('Email worker running. Press Ctrl+C to stop.');
+  await Promise.all([processMail(), watching ? watchPayments() : undefined]);
 } finally { await db.end(); }

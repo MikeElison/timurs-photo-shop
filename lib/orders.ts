@@ -3,7 +3,19 @@ import { queueMail } from './queue-mail';
 import { db } from './db';
 import { newToken, hashToken, validToken, appOrigin } from './security';
 import { isPhotoId } from './catalog-validation';
-export async function fulfilSession(session: Stripe.Checkout.Session) {
+
+export type PaymentOrder = { id: string; stripe_session_id: string | null; amount: number; currency: string };
+type PaymentSession = Pick<Stripe.Checkout.Session,
+  'id' | 'livemode' | 'mode' | 'payment_status' | 'metadata' | 'amount_total' | 'currency' | 'client_reference_id'>;
+
+export function checkoutMatchesOrder(session: PaymentSession, order: PaymentOrder) {
+  return !session.livemode && session.mode === 'payment' &&
+    session.metadata?.order_id === order.id && session.amount_total === order.amount &&
+    session.currency?.toUpperCase() === order.currency &&
+    (order.stripe_session_id ? session.id === order.stripe_session_id : session.client_reference_id === order.id);
+}
+
+export async function fulfilSession(session: PaymentSession) {
   if (session.livemode || session.mode !== 'payment' || session.payment_status !== 'paid') throw new Error('A paid test Checkout session is required.');
   const orderId = session.metadata?.order_id;
   if (!orderId || !isPhotoId(orderId)) throw new Error('A valid order reference is required.');
@@ -12,15 +24,16 @@ export async function fulfilSession(session: Stripe.Checkout.Session) {
     await client.query('BEGIN');
     const result=await client.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[orderId]);
     const order=result.rows[0];
-    if(!order || session.amount_total!==order.amount || session.currency?.toUpperCase()!==order.currency) throw new Error('Checkout does not match the recorded order.');
-    if (order.stripe_session_id ? order.stripe_session_id !== session.id : session.client_reference_id !== order.id) throw new Error('Checkout session does not match the order reference.');
+    if (!order || !checkoutMatchesOrder(session, order)) throw new Error('Checkout does not match the recorded order.');
     if(order.status!=='paid') {
-      if(order.status!=='pending' && order.status!=='checkout_failed') throw new Error('Order cannot be fulfilled.');
+      if (!['pending', 'checkout_failed', 'expired'].includes(order.status)) throw new Error('Order cannot be fulfilled.');
       const token=newToken();
       const photoCollection = order.photo_collection ? `Collection: ${order.photo_collection}\n` : '';
       // Recover uncertain Checkout responses using the verified paid session,
       // even if the creating request failed before it saved the session ID.
-      const paid = await client.query("UPDATE orders SET status='paid', stripe_session_id=$3, paid_at=now(), access_hash=$2, access_expires_at=now()+interval '30 days' WHERE id=$1 RETURNING paid_at",[order.id,hashToken(token),session.id]);
+      const paid = await client.query(`UPDATE orders SET status='paid', stripe_session_id=$3, paid_at=now(),
+        access_hash=$2, access_expires_at=now()+interval '30 days', payment_check_after=NULL,
+        payment_check_token=NULL, payment_issue=NULL WHERE id=$1 RETURNING paid_at`, [order.id, hashToken(token), session.id]);
       await queueMail(client, {
         dedupeKey: `purchase:${order.id}`, recipient: order.email,
         subject: 'Your Timurs Photography test purchase and receipt',

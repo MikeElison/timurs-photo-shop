@@ -46,3 +46,18 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
   font-weight: 600;
   cursor: pointer;
 }
+
+.order-filters { margin-block: 1rem; }
+.order-filters [aria-current='page'] { font-weight: bold; text-decoration-thickness: 2px; }
+.order-heading, .order-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; }
+.order-heading { justify-content: space-between; }
+.order-heading h2, .order-collection { margin: 0; }
+.order-collection { color: #53645c; margin-top: .4rem; }
+.order-status { padding: .3rem .55rem; border: 1px solid #657568; background: #e9ede4; font-size: .85em; }
+.order-attention { border-inline-start: .35rem solid #973617; }
+.order-attention .order-status { border-color: #973617; background: #fff2ea; color: #742b15; }
+.order-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .7rem 1.3rem; }
+.order-facts dt { font-weight: bold; font-size: .85em; }
+.order-facts dd { margin: .2rem 0 0; }
+.order-actions { font-size: .9em; color: #53645c; }
+.order-actions button { width: auto; min-height: 44px; padding: .6rem 1rem; }

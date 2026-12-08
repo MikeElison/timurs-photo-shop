@@ -87,6 +87,9 @@ export async function handleCheckout(request: Request, client = stripeClient) {
     if (order.status === 'paid') {
       return errorResponse('This checkout is already paid. Check your purchase email or My purchases. Choose Buy again only if you want another purchase.', 409, true);
     }
+    if (order.status === 'expired') {
+      return errorResponse('This checkout expired. Choose Buy again to start a new checkout.', 409, true);
+    }
 
     let session;
     if (order.stripe_session_id) {
@@ -118,7 +121,11 @@ export async function handleCheckout(request: Request, client = stripeClient) {
     if (url.origin !== 'https://checkout.stripe.com' || url.username || url.password) throw new Error('Invalid test Checkout URL.');
     if (creatingOrderId) {
       const bound = await db.query(`UPDATE orders SET stripe_session_id=$2,
-        status=CASE WHEN status='checkout_failed' THEN 'pending' ELSE status END
+        status=CASE WHEN status='checkout_failed' THEN 'pending' ELSE status END,
+        payment_check_after=CASE WHEN stripe_session_id IS NULL THEN now()+interval '2 minutes' ELSE payment_check_after END,
+        payment_check_token=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_check_token END,
+        payment_checked_at=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_checked_at END,
+        payment_issue=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_issue END
         WHERE id=$1 AND (stripe_session_id IS NULL OR stripe_session_id=$2) RETURNING status`, [creatingOrderId, session.id]);
       if (!bound.rowCount) throw new Error('Conflicting Checkout session.');
       if (bound.rows[0].status === 'paid') {

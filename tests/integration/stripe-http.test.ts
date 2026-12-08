@@ -8,6 +8,8 @@ import { storePhoto, removePhoto } from '../../lib/photo-storage';
 import { handleCheckout } from '../../lib/checkout-http';
 import { handleStripeWebhook } from '../../lib/stripe-webhook-http';
 import { TEST_LICENCES, hashToken, newToken } from '../../lib/security';
+import { checkDuePayments, queuePaymentCheck } from '../../lib/payment-recovery';
+import { downloadEntitlement, fulfilSession, issueDownload } from '../../lib/orders';
 
 const base = 'http://127.0.0.1:3000', secret = 'whsec_synthetic_not_a_real_secret';
 const previous = { NODE_ENV: process.env.NODE_ENV, LOCAL_CATALOG: process.env.LOCAL_CATALOG, APP_URL: process.env.APP_URL };
@@ -43,6 +45,115 @@ function checkoutRequest(id: string, email: string, fields: Record<string, strin
 function stripeWithTransport(transport: typeof fetch) {
   return new Stripe('sk_test_synthetic', { httpClient: Stripe.createFetchHttpClient(transport), maxNetworkRetries: 0 });
 }
+
+test('payment recovery fulfils one verified payment, closes unpaid sessions and flags unresolved checks', async () => {
+  const { id, email } = await fixture();
+  const adminToken = newToken();
+  type TestSession = Parameters<typeof fulfilSession>[0] & Pick<Stripe.Checkout.Session, 'status' | 'url'>;
+  const sessions = new Map<string, TestSession>();
+  const lookedUp = new Set<string>();
+  let temporaryFailure = false;
+  const stripe = stripeWithTransport(async (url, init) => {
+    if (init?.method === 'POST') {
+      assert.equal(String(url), 'https://api.stripe.com/v1/checkout/sessions');
+      const orderId = new URLSearchParams(String(init.body)).get('metadata[order_id]')!;
+      const sessionId = `cs_test_${randomUUID()}`;
+      const session: TestSession = { id: sessionId, mode: 'payment', livemode: false, status: 'open', payment_status: 'unpaid',
+        metadata: { order_id: orderId }, client_reference_id: orderId, amount_total: prices.GBP.personal, currency: 'gbp',
+        url: 'https://checkout.stripe.com/c/pay/cs_test_synthetic' };
+      sessions.set(sessionId, session);
+      return Response.json(session);
+    }
+    const sessionId = new URL(String(url)).pathname.split('/').at(-1)!;
+    assert.ok(sessions.has(sessionId));
+    lookedUp.add(sessionId);
+    return temporaryFailure ? Response.json({ error: { type: 'api_error' } }, { status: 503 }) : Response.json(sessions.get(sessionId));
+  });
+  async function checkout() {
+    const attemptId = randomUUID();
+    assert.equal((await handleCheckout(checkoutRequest(id, email, { attemptId }), () => stripe)).status, 200);
+    const order = (await db.query('SELECT id,stripe_session_id FROM orders WHERE checkout_attempt_id=$1', [attemptId])).rows[0];
+    return { orderId: order.id as string, session: sessions.get(order.stripe_session_id)!, attemptId };
+  }
+  const readOrder = async (id: string) => (await db.query('SELECT * FROM orders WHERE id=$1', [id])).rows[0];
+  const earlier = async (orderId: string) => db.query("UPDATE orders SET payment_checked_at=now()-interval '6 minutes' WHERE id=$1", [orderId]);
+
+  try {
+    const paid = await checkout();
+    const expired = await checkout();
+    const mismatch = await checkout();
+    const open = await checkout();
+    const unbound = randomUUID();
+    await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,payment_check_after)
+      VALUES($1,$2,$3,'Checkout creation interrupted','personal','Test terms','GBP',1729,now())`, [unbound, id, email]);
+
+    paid.session.status = 'complete'; paid.session.payment_status = 'paid';
+    expired.session.status = 'expired';
+    mismatch.session.status = 'complete'; mismatch.session.payment_status = 'paid'; mismatch.session.amount_total = 1;
+    assert.equal(await checkDuePayments(stripe, paid.orderId), 0, 'Recent orders get a grace period for the webhook');
+    assert.equal(await queuePaymentCheck(paid.orderId), true);
+    const checks = await Promise.all([checkDuePayments(stripe, paid.orderId), checkDuePayments(stripe, paid.orderId)]);
+    assert.equal(checks[0] + checks[1], 1, 'Only one worker claims the order');
+    await fulfilSession(paid.session); // The delayed webhook can still arrive after recovery.
+    assert.equal((await readOrder(paid.orderId)).status, 'paid');
+    const mail = await db.query('SELECT body,receipt_order_id FROM email_outbox WHERE recipient=$1', [email]);
+    assert.equal(mail.rowCount, 1);
+    assert.equal(mail.rows[0].receipt_order_id, paid.orderId);
+    const token = /#token=([a-f0-9]{64})/.exec(mail.rows[0].body)![1];
+    assert.equal((await downloadEntitlement(await issueDownload(token))).photo_id, id);
+
+    for (const order of [expired, mismatch, open]) assert.equal(await queuePaymentCheck(order.orderId), true);
+    await Promise.all([expired.orderId, mismatch.orderId, unbound].map(orderId => checkDuePayments(stripe, orderId)));
+    assert.equal((await readOrder(expired.orderId)).status, 'expired');
+    assert.equal((await readOrder(mismatch.orderId)).payment_issue, 'session_mismatch');
+    assert.equal((await readOrder(unbound)).payment_issue, 'missing_session');
+    assert.equal(await queuePaymentCheck(expired.orderId), false);
+    const expiredRetry = await handleCheckout(checkoutRequest(id, email, { attemptId: expired.attemptId }), () => stripe);
+    assert.equal(expiredRetry.status, 409);
+    assert.equal((await expiredRetry.json()).startNewAttempt, true);
+    for (const orderId of [expired.orderId, mismatch.orderId, unbound]) assert.equal((await readOrder(orderId)).access_hash, null);
+
+    temporaryFailure = true;
+    await checkDuePayments(stripe, open.orderId);
+    assert.equal((await readOrder(open.orderId)).payment_issue, 'stripe_unavailable');
+    assert.equal(await checkDuePayments(stripe, open.orderId), 0, 'Temporary Stripe errors back off');
+    temporaryFailure = false;
+    await earlier(open.orderId);
+    assert.equal(await queuePaymentCheck(open.orderId), true);
+    await checkDuePayments(stripe, open.orderId);
+    assert.equal((await readOrder(open.orderId)).payment_issue, null);
+    assert.equal((await readOrder(open.orderId)).status, 'pending');
+    assert.equal(await queuePaymentCheck(open.orderId), false, 'Manual checks have a cooldown');
+    assert.equal(lookedUp.size, 4);
+    assert.equal((await db.query('SELECT 1 FROM email_outbox WHERE recipient=$1', [email])).rowCount, 1);
+
+    await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
+    await db.query("INSERT INTO admin_sessions VALUES($1,$2,now()+interval '10 minutes')", [hashToken(adminToken), email]);
+    const cookie = { Cookie: `timurs_admin=${adminToken}` };
+    const orders = `${base}/admin/orders`;
+    assert.equal((await fetch(orders, { redirect: 'manual' })).status, 307);
+    const html = await (await fetch(orders, { headers: cookie })).text();
+    for (const status of ['Paid', 'Checkout expired', 'Checkout open', 'Needs attention']) assert.ok(html.includes(`>${status}</strong>`));
+    const attention = await (await fetch(`${orders}?filter=attention`, { headers: cookie })).text();
+    assert.ok(attention.includes(mismatch.orderId));
+    assert.ok(!attention.includes(paid.orderId));
+    assert.ok(!attention.includes(expired.orderId));
+    const requestCheck = (origin: string, headers: Record<string, string> = {}) => fetch(`${orders}/check`, {
+      method: 'POST', headers: { Origin: origin, ...headers }, redirect: 'manual',
+      body: new URLSearchParams({ orderId: mismatch.orderId, filter: 'attention' }),
+    });
+    await earlier(mismatch.orderId);
+    assert.equal((await requestCheck(base)).status, 307);
+    assert.equal((await requestCheck('https://example.invalid', cookie)).status, 404);
+    const recheck = await requestCheck(base, cookie);
+    assert.equal(recheck.status, 303);
+    assert.equal(new URL(recheck.headers.get('location')!).searchParams.get('notice'), 'queued');
+    assert.equal(new URL(recheck.headers.get('location')!).searchParams.get('filter'), 'attention');
+  } finally {
+    await db.query('DELETE FROM administrators WHERE email=$1', [email]);
+    await cleanup(id, email);
+  }
+});
 
 test('Checkout SDK request uses all six catalogue prices, snapshots purchase details, and rejects unavailable photos', async () => {
   const { id, email } = await fixture();

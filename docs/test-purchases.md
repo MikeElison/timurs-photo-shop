@@ -96,11 +96,19 @@ Also check these Stripe scenarios:
 
 - **Declined card:** `4000 0000 0000 0002`. The failed attempt must not produce paid access or a purchase email. Retry with a documented successful test card if desired.
 - **3-D Secure:** `4000 0025 0000 3155`. Complete the test authentication challenge; only a verified paid session grants access. See [Stripe's test card scenarios](https://docs.stripe.com/testing).
-- **Cancel:** use Checkout's return/back link before paying. The order stays unpaid and grants no access. Pending records are expected; order expiry/housekeeping is separate launch work.
+- **Cancel:** use Checkout's return/back link before paying. The order stays unpaid and grants no access. It can remain open until Stripe expires the session. After the payment worker checks it, the Orders page shows **Checkout expired**.
 - **Repeated notification:** after a successful purchase, replay that Checkout event using Stripe's available event tools; the order and purchase-email count must remain unchanged. Automated regressions also cover repeated/concurrent notifications.
-- **Listener stopped:** no purchase is fulfilled until a valid notification is received. Restart the listener and explicitly replay the event if needed; do not assume the CLI replays events missed while disconnected. Use the Checkout session created by this shop, rather than a generic `stripe trigger` fixture with no matching order.
+- **Listener stopped:** with the local email worker running, stop `npm run stripe:listen` and complete a test checkout created by this shop. After about two minutes plus the next worker check, the paid order should appear and one purchase email should arrive. Restart the listener. Replaying the notification for this same session should leave the order and email count unchanged.
 
 Record which sandbox and scenarios were checked, without copying credentials or private access URLs into the record.
+
+### Payment recovery and the Orders page
+
+Run `npm run db:start` to apply migration 010 locally and restart `npm run mail:worker`. The worker also checks payments when a Stripe sandbox API key is configured. It first gives Stripe's webhook two minutes to arrive, then looks for due orders about every 30 seconds. Open sessions and temporary Stripe failures are checked again after five minutes. A completed session with unconfirmed payment is checked again after 15 minutes. Delivery and payment checks run independently.
+
+In **Admin → Orders**, use **Needs attention** to see issues that may require investigation. **Check payment** brings forward the next check for an unresolved order with a saved Stripe session. Reload after the worker has had about 30 seconds to pick it up. An order with no saved session shows its order reference so you can look it up in Stripe if a buyer reports a charge. The worker never creates a checkout. It grants access only after Stripe confirms the matching order, amount and currency were paid, using the same fulfilment transaction as the webhook. A verified late payment still takes precedence over an earlier checkout status.
+
+For staging, set `STRIPE_SECRET_KEY` on the existing Render email worker as well as the web service. Both must use the same Stripe sandbox. The worker does not need the webhook signing secret. Apply migration 010 before starting the updated services and confirm the worker log shows `Stripe sandbox payment recovery running.` [Stripe Checkout session status](https://docs.stripe.com/api/checkout/sessions/object#checkout_session_object-status)
 
 Access links are bearer credentials: anyone with a link can use it until expiry. Purchase-access links last 30 days and generated download links five minutes for this test milestone; these are provisional test policies, not final shop terms. Final licence wording is still pending and all recorded licences are clearly marked TEST.
 

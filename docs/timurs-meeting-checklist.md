@@ -1,8 +1,8 @@
-# Meeting with Timurs: decisions, accounts, and launch checklist
+# Meeting with Timurs — decisions, accounts and launch checklist
 
-Prepared 29 October 2026. Use the checkboxes as a meeting agenda. Account access and product decisions can be completed together; verification, professional advice, and production engineering may require follow-up.
+Updated 8 December 2026. Tick completed tasks and record open decisions with an owner and target date in the meeting notes below.
 
-Current position (updated 6 December 2026): gallery, photo administration, administrator sign-in, currency suggestions, local test purchase/download handling, optional verified customer accounts, guest recovery and purchase history exist. Actual hosted Stripe sandbox Checkout has now been verified in Michael's sandbox for all six currency/licence combinations, card authentication, signed-webhook fulfilment, local email and secure downloads. Timurs's own sandbox still needs account setup and equivalent verification after access is granted. Emails currently stay in a private local outbox. The app is not deployed and does not accept real payments.
+Michael's password-protected staging shop uses Render, PostgreSQL, private S3 storage, Stripe sandbox and Resend. Michael has verified admin upload and publication, sandbox Checkout, the purchase email and PDF receipt, secure original download, and access to an earlier guest order after account verification. Staging sends real messages to Michael's designated test inbox and uses test payments. Payment recovery and the clearer Orders page are ready for staging verification. Timurs's own sandbox and production accounts are still to be set up.
 
 Do not put passwords, API keys, bank details, identity documents, or recovery codes into this checklist, GitHub, or chat. Record only decisions and whether access has been granted. Timurs should enter verification and banking details directly into the provider's own service.
 
@@ -10,13 +10,13 @@ Do not put passwords, API keys, bank details, identity documents, or recovery co
 
 - [ ] Bring a laptop with the project, working local database, and latest code.
 - [ ] Bring the email addresses used for your Stripe/developer invitations, GitHub, and hosting access.
-- [ ] Open the app and `docs/test-purchases.md` so you can demonstrate what exists.
+- [ ] Open the private staging shop and this checklist. Prepare a short demo of publishing a photo, a guest test purchase, the receipt and a repeat download.
 - [ ] Ask Timurs to bring access to his email and phone for verification, plus a representative selection of photo files, including his largest originals.
 - [ ] Ask Timurs to have the business, identity, tax, and bank information Stripe requests available privately. Do not ask him to send you copies in advance.
 
 ## 1. Establish ownership and business identity — together
 
-- [ ] Confirm who legally sells the photos: Timurs personally/as a sole trader, or an existing company. Record the public trading name and the correct seller details for the website and receipts.
+- [ ] Confirm whether Timurs sells as a sole trader or through a company. Record the public trading name and the correct seller details for the website and receipts.
 - [ ] Choose Timurs's owner/admin email, a customer support email, and who will answer purchase/download problems.
 - [ ] Agree that Timurs owns the live Stripe account, domain, and production-service accounts. Michael receives an individual collaborator login. If development resources remain in Michael's accounts temporarily, document the eventual handover.
 - [ ] Enable multifactor authentication on important accounts and let each owner retain their own recovery methods.
@@ -34,8 +34,8 @@ Done when: the seller, account owner, support contact, and Michael's role are cl
 - [ ] For live payouts, Timurs supplies the appropriate bank details directly to Stripe and checks ownership, payout currency, and schedule.
 - [ ] Choose the public business name, support information, and a recognisable statement descriptor.
 - [ ] Review GBP/EUR/USD payment acceptance, settlement currency, and applicable currency-conversion/payment fees in the account. These are separate from our shop's currency-price suggestions.
-- [ ] Michael configures sandbox secret keys locally and the Stripe CLI webhook listener using `docs/test-purchases.md`. Keep secrets outside Git.
-- [ ] Complete a real Stripe sandbox Checkout transaction, confirm the webhook, order record, purchase email, and correct original download. Confirm cancelled/failed payments grant no access and duplicate events create no duplicate email.
+- [ ] Arrange for Michael to configure and test Timurs's sandbox after the meeting. The staging web service and worker will both need the key from that sandbox. Keep Michael's existing sandbox data separate. [Sandbox setup](test-purchases.md#later-switch-to-timurss-account)
+- [ ] Confirm what Timurs will see in Orders when a purchase succeeds, expires or needs attention. Ask Timurs to find an order reference himself during the demo.
 
 Access guidance: [Stripe user roles](https://docs.stripe.com/get-started/account/teams/roles), [sandbox-specific access](https://docs.stripe.com/sandboxes/dashboard/manage-access), [inviting team members](https://support.stripe.com/questions/invite-team-members-or-developers-to-access-your-stripe-account).
 
@@ -59,7 +59,7 @@ Done when: there is an upload-ready launch collection and a clearly defined prod
 - [ ] Define personal-use rights: printing, personal devices/social posts, attribution, and sharing restrictions.
 - [ ] Define commercial-use rights: allowed business uses, client work, seats/users, duration, territory, print/use limits, and prohibited uses. Decide whether any uses need a separate negotiated licence.
 - [ ] Decide whether licences are non-exclusive and whether copyright stays with Timurs; have the final wording reviewed. Current app licence text is explicitly TEST wording.
-- [ ] Agree refunds, duplicate purchases, wrong-file problems, chargebacks, and the consequences for download access/licence rights.
+- [ ] Agree who can approve refunds and handle disputes. Walk through a duplicate purchase, the wrong file, a full refund, a partial refund and an open dispute. For each, record what happens to future download links and the licence, what the customer is told, and when access can be restored. Refer unsettled policy or licence questions to the appropriate adviser.
 - [ ] Agree the repeat-download policy and what happens if a photo is later withdrawn. Current 30-day purchase links and five-minute download URLs are provisional test settings.
 - [ ] Prepare sale terms, privacy notice, and a support/refund process using the actual seller, services, and operating policies.
 - [ ] Review the immediate-download consent/cancellation wording and how the app must record it and include it in confirmation emails. Avoid a blanket “digital downloads are never refundable” policy.
@@ -95,20 +95,23 @@ Done when: domain control, delegated access, the budget, billing ownership, and 
 
 ## 7. Customer experience and everyday administration — Timurs demonstrates his needs
 
-- [ ] Have Timurs use the local administration himself: sign in, upload, set GBP prices, review currency suggestions, publish, edit, and unpublish. Record anything confusing.
-- [ ] Confirm the customer-account requirement: optional private email-verified accounts, purchase history, repeat downloads, and access to earlier guest purchases only after verifying the matching email. These features are still outstanding.
-- [ ] Confirm guest checkout remains available and which order/receipt/licence details buyers should receive.
+- [ ] Have Timurs try the staging administration himself. Ask him to sign in, upload, set GBP prices, review currency suggestions, publish, edit and unpublish. Record anything confusing.
+- [x] Timurs confirmed guest checkout and optional verified accounts with purchase history, repeat downloads, and access to earlier guest purchases after verification of the matching email.
+- [ ] Review a purchase email and PDF receipt together. Confirm the final seller details, receipt wording and support address.
+- [ ] Review the shop on a phone and a laptop. Choose a featured photograph, approve the visual direction, and decide whether launch needs any languages beyond English.
 - [ ] Choose Timurs's actual administrator email and decide whether Michael should keep access after handover.
 - [ ] Agree who handles refunds, download resets, customer deletion requests, disputes, and urgent incidents.
 - [ ] Identify the minimum handover material: a short illustrated guide or walkthrough, provider/account inventory, and a recovery/support contact.
+
+For the design discussion, try a gallery catalogue look with warm ivory, charcoal and deep green, a serif for photograph titles and a readable sans-serif for controls. For the demo, pick one photograph that could open the home page and one whose full composition should be visible on its own page.
 
 Done when: Timurs is comfortable with the workflow and the remaining customer/account requirements are confirmed.
 
 ## After the meeting — Michael's engineering work before launch
 
 - [ ] Finish and test the Stripe sandbox journey using Timurs's account.
-- [ ] Implement the agreed customer accounts and verified guest-purchase linking.
-- [ ] Replace the local email outbox with real transactional delivery, retry/failure handling, and the approved receipt/licence/consent content.
+- [ ] Recheck verified guest-purchase linking and repeat downloads in the new sandbox setup.
+- [ ] Verify Timurs's sending domain for production email, test retries and alerts, and apply the approved receipt, licence and consent content.
 - [ ] Move database and private originals to production services; implement the agreed file sizes/formats and secure upload/download approach.
 - [ ] Implement tax, billing details, final licences, cancellation consent, refund/dispute handling, and agreed download policies.
 - [ ] Prepare production authentication, HTTPS/Secure cookies, secrets management, live webhooks, and production-safe access controls. The present development-only guards deliberately prevent production use; launch requires an explicit reviewed production configuration, not merely substituting a live Stripe key.
@@ -132,4 +135,9 @@ Done when: Timurs is comfortable with the workflow and the remaining customer/ac
 - [ ] Licence, refund, download, and customer-account decisions recorded, with legal/accounting questions assigned for follow-up.
 - [ ] Launch countries, tax adviser/actions, hosting budget, billing owner, and support responsibilities agreed.
 
-Do not treat an unfinished identity check, unanswered tax question, or unchosen provider as a reason to rush a live launch. Record the owner and next action; development can continue on the independent items.
+## Meeting notes
+
+- Meeting date and attendees
+- Decisions confirmed
+- Decisions awaiting Timurs or an adviser
+- Actions with owner and target date
