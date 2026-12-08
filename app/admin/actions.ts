@@ -29,9 +29,10 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
     const storage = uploadStorage(id);
     await storePhoto(id, bytes, processed.preview, storage);
     try {
-      await db.query(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [id, fields.title, fields.collection, fields.description, processed.width,
-        processed.height, processed.originalWidth, processed.originalHeight, fields.prices, storage]);
+      await db.query(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage,
+        original_format,original_bytes,original_colour_profile) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [id, fields.title, fields.collection, fields.description, processed.width, processed.height, processed.originalWidth,
+        processed.originalHeight, fields.prices, storage, processed.format, processed.byteLength, processed.colourProfile]);
     } catch (error) {
       // A lost response is not proof the INSERT failed. Keep the files if we
       // cannot establish that the database has no row referring to them.
@@ -56,8 +57,8 @@ export async function updatePhoto(_previous: ActionState, form: FormData): Promi
     const status = form.get('status');
     if (status !== 'published' && status !== 'draft') throw new InputError('Choose Draft or Published.');
     const result = await db.query<{ revision: number }>(`UPDATE photos
-      SET title=$2, collection=$3, description=$4, prices=$5, published=$6, revision=revision+1
-      WHERE id=$1 AND revision=$7 RETURNING revision`,
+      SET title=$2, collection=$3, description=$4, prices=$5, published=$6, featured=featured AND $6, revision=revision+1
+      WHERE id=$1 AND revision=$7 AND retired_at IS NULL RETURNING revision`,
       [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision)]);
     if (!result.rowCount) {
       return { message: 'This photo changed since you opened it or is no longer available. Copy any edits you want to keep, then reload the collection.', conflict: true };

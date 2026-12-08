@@ -21,6 +21,7 @@
     "stripe:listen": "node scripts/stripe-listen.mjs",
     "staging:check:http": "node scripts/check-staging-http.mjs",
     "storage:check": "node --import tsx scripts/check-storage.ts",
+    "photos:reset:test": "node --conditions=react-server --import tsx scripts/reset-test-photos.ts",
     "test:integration": "node --conditions=react-server --import tsx --test --test-concurrency=1 tests/integration/*.test.ts",
     "mail:worker": "node --conditions=react-server --import tsx scripts/mail-flush.ts --watch"
   },

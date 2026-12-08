@@ -46,7 +46,8 @@ Done when: Timurs owns the account, Michael has the intended test access, a sand
 - [ ] Choose an initial collection and provide titles, descriptions, categories, and any required credits.
 - [ ] Decide the actual downloadable product: high-quality JPEG only, TIFF, RAW, a ZIP bundle, or different formats for different licences. The current implementation accepts JPEG/PNG and delivers one original file.
 - [ ] Inspect typical and largest file sizes and pixel dimensions. Use these to choose the upload limit and processing approach; the present 20 MiB/50-megapixel limits are development defaults.
-- [ ] Decide whether location/GPS, names, and other EXIF metadata should remain in sold files. Previews are stripped, but the current original download preserves the uploaded bytes. Prepare the intended sale masters accordingly.
+- [ ] Review the buyer-facing specifications using a representative JPEG and PNG. New uploads show delivered dimensions, format, download size, aspect ratio and the embedded colour profile where available. Agree any print guidance and whether older photos need their specifications recorded.
+- [ ] Decide which location, date, camera and exposure details to publish. Review GPS, device identifiers and personal names in the files sold. The previews are stripped and the exact uploaded original is delivered, so prepare the sale files with the metadata Timurs wants buyers to receive.
 - [ ] Confirm ownership/permission to sell each photograph and identify any people, property, artwork, or other content needing a release or restrictions on commercial use.
 - [ ] Approve watermark wording/position, preview quality, logo/shop name, short biography, and contact details.
 - [ ] Set personal and commercial GBP prices. Confirm the EUR/USD suggestion rule: dated rates, nearest 0.50, manual overrides, and fixed prices after saving.
@@ -61,12 +62,19 @@ Done when: there is an upload-ready launch collection and a clearly defined prod
 - [ ] Read the Personal and Commercial drafts from **Photo licences** in the shop footer. Confirm which terms Timurs wants, including non-exclusivity, copyright ownership, duration, territory, social use, credit and use for third-party clients. Have the final wording reviewed before live sales.
 - [ ] Agree who can approve refunds and handle disputes. Walk through a duplicate purchase, the wrong file, a full refund, a partial refund and an open dispute. For each, record what happens to future download links and the licence, what the customer is told, and when access can be restored. Refer unsettled policy or licence questions to the appropriate adviser.
 - [ ] Agree the repeat-download policy and what happens if a photo is later withdrawn. Current 30-day purchase links and five-minute download URLs are provisional test settings.
-- [ ] Prepare sale terms, privacy notice, and a support/refund process using the actual seller, services, and operating policies.
+- [ ] Prepare sale terms, a published privacy notice, and a support/refund process using the actual seller, services, and operating policies.
 - [ ] Review the immediate-download consent/cancellation wording and how the app must record it and include it in confirmation emails. Avoid a blanket “digital downloads are never refundable” policy.
 
 UK guidance requires explicit agreement to immediate digital delivery and acknowledgement of the effect on cancellation rights, with confirmation information supplied to the customer. This needs implementation as well as final wording: [GOV.UK online selling and downloads](https://www.gov.uk/online-and-distance-selling-for-businesses/online-selling).
 
 Done when: final approved documents replace the current test terms and the required consent/confirmation behaviour is specified.
+
+### Privacy decisions before launch
+
+- [ ] Name the business responsible for customer data and choose the privacy contact. Confirm what the shop collects for orders, accounts, email, browser storage and support, why it needs each item, and who receives it. [ICO privacy notice guidance](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/)
+- [ ] Agree retention and cleanup for orders, optional accounts, email records, expired access links, logs and backups. Assign someone to handle access, correction and deletion requests while preserving records required by law. Keep the privacy contact and response procedure in the handover notes. [ICO storage limitation](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/data-protection-principles/a-guide-to-the-data-protection-principles/storage-limitation/)
+- [ ] Map the roles, data locations and transfer arrangements for hosting, PostgreSQL, S3, payment and email providers. Check the appropriate processor agreements and whether Timurs needs to pay the ICO fee. [ICO fee checker](https://ico.org.uk/for-organisations/data-protection-fee/data-protection-fee-self-assessment)
+- [ ] If targeting EU buyers, confirm EU GDPR scope, whether Timurs needs an EU representative, and any market-specific cookie requirements. Agree whether the shop will use analytics or marketing before adding tracking. [European Data Protection Board guidance](https://www.edpb.europa.eu/documents/guideline/guidelines-32018-on-the-territorial-scope-of-the-gdpr-article-3-version-adopted_en)
 
 ## 5. Decide launch markets and tax treatment — Timurs and accountant
 
@@ -98,7 +106,8 @@ Done when: domain control, delegated access, the budget, billing ownership, and 
 - [ ] Have Timurs try the staging administration himself. Ask him to sign in, upload, set GBP prices, review currency suggestions, publish, edit and unpublish. Record anything confusing.
 - [x] Timurs confirmed guest checkout and optional verified accounts with purchase history, repeat downloads, and access to earlier guest purchases after verification of the matching email.
 - [ ] Review a purchase email and PDF receipt together. Confirm the final seller details, receipt wording and support address.
-- [ ] Review the shop on a phone and a laptop. Choose a featured photograph, approve the visual direction, and decide whether launch needs any languages beyond English.
+- [ ] Review the shop on a phone and a laptop. Pin a featured photograph in **Admin → Your collection**, approve the visual direction, and agree when to hide sample artwork from the customer gallery.
+- [ ] Decide launch languages. The shop is currently English-only. If Timurs wants more languages, choose which ones and who will translate and approve the gallery, checkout, licences, privacy information, emails and receipts. Currency selection is separate.
 - [ ] Choose Timurs's actual administrator email and decide whether Michael should keep access after handover.
 - [ ] Agree who handles refunds, download resets, customer deletion requests, disputes, and urgent incidents.
 - [ ] Identify the minimum handover material: a short illustrated guide or walkthrough, provider/account inventory, and a recovery/support contact.

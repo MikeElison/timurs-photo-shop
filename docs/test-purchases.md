@@ -92,7 +92,15 @@ Without both keys configured, the site explains that test checkout is unavailabl
 
 Repeat successful Checkout for personal and commercial licences in GBP, EUR, and USD. Compare the amount shown by Stripe with the saved catalogue price and the order snapshot; changing the catalogue later must not change the purchased terms/price.
 
-Photo detail pages show the original pixel dimensions for uploads made after migration 011. Earlier uploads display their preview dimensions, with the size labelled accordingly.
+Photo detail pages show original dimensions and aspect ratio when recorded. Uploads made after migration 012 also show the file format, download size and any recognised embedded colour profile. An older photo with unknown original dimensions shows labelled preview dimensions.
+
+In **Admin → Your collection**, choose **Use as lead photo** on a published photo. It stays first as more photos are uploaded. Clearing the selection or returning that photo to draft restores the automatic choice of the newest published upload.
+
+### Reset uploaded test photos
+
+Use this only to reset a test catalogue. On your Mac, run `npm run db:start`, then `npm run photos:reset:test -- --local` to see the local counts. In the Render staging web service's Shell, use `npm run photos:reset:test -- --staging` to see the staging counts. Add `--apply` to permanently remove the selected catalogue's original and preview files and retire their past downloads. Existing orders and receipts remain available. The commands use the corresponding environment and apply to both published photos and drafts. The Render service needs migrations 012 and 013 and the code for the reset command.
+
+The S3 reset checks whether bucket versioning was enabled. It requires `s3:GetBucketVersioning` on the configured bucket, plus scoped version listing and deletion permissions if the bucket is versioned. On storage errors, investigate the failed files and rerun the same command to finish. Complete the reset before uploading replacements.
 
 Also check these Stripe scenarios:
 

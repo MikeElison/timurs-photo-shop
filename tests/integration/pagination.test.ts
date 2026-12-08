@@ -63,6 +63,20 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   const adminHtml=await (await fetch(base+'/admin',{headers:{Cookie:`timurs_admin=${adminSession}`}})).text();
   assert.equal((adminHtml.match(/class="admin-photo"/g)??[]).length,ADMIN_PHOTO_PAGE_SIZE);
   assert.ok(adminHtml.includes('Next page'));
+  // Pin an older published item, then add a newer one to the public collection.
+  await db.query('UPDATE photos SET published=true WHERE id=$1', [photoIds[0]]);
+  const lead = (id: string, choice: string) => fetch(base + '/admin/lead-photo', {
+    method: 'POST', redirect: 'manual', headers: { Cookie: `timurs_admin=${adminSession}`, Origin: base },
+    body: new URLSearchParams({ photoId: id, choice }),
+  });
+  assert.match((await lead(photoIds[0], 'set')).headers.get('location') ?? '', /lead=set/);
+  await db.query("UPDATE photos SET published=true,created_at=now()+interval '2 seconds' WHERE id=$1", [photoIds[1]]);
+  assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
+  assert.match((await lead(photoIds[2], 'set')).headers.get('location') ?? '', /lead=unavailable/);
+  assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
+  assert.match((await lead(photoIds[0], 'clear')).headers.get('location') ?? '', /lead=cleared/);
+  assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[1]}`);
+  await db.query('UPDATE photos SET published=false WHERE id=ANY($1)', [photoIds]);
   await db.query('INSERT INTO customer_accounts(email) VALUES($1)',[email]);
   await db.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,'account',now()+interval '5 minutes')",[hashToken(session),email]);
   const ids=Array.from({length:ORDER_PAGE_SIZE+1},()=>randomUUID());

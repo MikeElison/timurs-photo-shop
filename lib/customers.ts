@@ -97,8 +97,9 @@ export async function customerPurchases(token: unknown, requestedPage = 1) {
   // Email comes ONLY from the verified session, never a query/form parameter.
   // This includes past guest purchases and new purchases without changing their snapshots.
   const page = parsePage(requestedPage);
-  const result = await db.query(`SELECT id,photo_title,licence,licence_terms,currency,amount,paid_at
-    FROM orders WHERE email=$1 AND status='paid' ORDER BY paid_at DESC,id LIMIT $2 OFFSET $3`, [identity.email, ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE]);
+  const result = await db.query(`SELECT o.id,o.photo_title,o.licence,o.licence_terms,o.currency,o.amount,o.paid_at,
+    p.retired_at IS NULL AS can_download FROM orders o JOIN photos p ON p.id=o.photo_id
+    WHERE o.email=$1 AND o.status='paid' ORDER BY o.paid_at DESC,o.id LIMIT $2 OFFSET $3`, [identity.email, ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE]);
   const resultPage = pageOf(result.rows, page, ORDER_PAGE_SIZE);
   return { ...identity, orders: resultPage.items, page, hasNext: resultPage.hasNext };
 }
@@ -109,7 +110,8 @@ export async function customerDownload(token: unknown, orderId: unknown) {
   if (!identity) return undefined;
   const download = newToken();
   const result = await db.query(`INSERT INTO download_tokens(token_hash,order_id,expires_at)
-    SELECT $1,id,now()+interval '5 minutes' FROM orders WHERE id=$2 AND email=$3 AND status='paid'
+    SELECT $1,o.id,now()+interval '5 minutes' FROM orders o JOIN photos p ON p.id=o.photo_id
+    WHERE o.id=$2 AND o.email=$3 AND o.status='paid' AND p.retired_at IS NULL
     RETURNING order_id`, [hashToken(download), orderId, identity.email]);
   return result.rowCount ? download : undefined;
 }

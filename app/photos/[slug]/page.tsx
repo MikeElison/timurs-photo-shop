@@ -5,6 +5,7 @@ import LicencePicker from '../../../components/LicencePicker';
 import { findPhoto } from '../../../lib/catalog';
 import { currentCustomer } from '../../../lib/customer-context';
 import { isShopRuntime } from '../../../lib/security';
+import { aspectRatio, downloadSize } from '../../../lib/photos';
 import { stripeConfigured } from '../../../lib/stripe';
 
 export const dynamic = 'force-dynamic';
@@ -46,6 +47,10 @@ export default async function PhotoPage({ params }: PhotoPageProps) {
             <dd>{pixels.format(dimensions.width)} × {pixels.format(dimensions.height)} px</dd>
           </div>
           {!photo.sample && <div><dt>Delivery</dt><dd>Digital download</dd></div>}
+          {photo.originalFormat && <div><dt>File format</dt><dd>{photo.originalFormat.toUpperCase()}</dd></div>}
+          {photo.originalBytes && <div><dt>Download size</dt><dd>{downloadSize(photo.originalBytes)}</dd></div>}
+          {photo.originalDimensions && <div><dt>Aspect ratio</dt><dd>{aspectRatio(photo.originalDimensions)}</dd></div>}
+          {photo.originalColourProfile && <div><dt>Colour profile</dt><dd>{photo.originalColourProfile}</dd></div>}
         </dl>
         <LicencePicker verifiedEmail={customer?.email} prices={photo.prices} sample={photo.sample}
           photoId={photo.sample ? undefined : photo.slug.slice(6)} checkoutEnabled={isShopRuntime() && stripeConfigured()} />

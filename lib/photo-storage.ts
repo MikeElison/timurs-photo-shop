@@ -5,6 +5,7 @@ import { LOCAL_STORAGE, storageLocation, ObjectPhotoStore, originalType, type St
 import path from 'node:path';
 import { isPhotoId, InputError } from './catalog-validation';
 import { MIN_PREVIEW_SHORT_EDGE, MIN_PREVIEW_LONG_EDGE } from './upload-limits';
+import { colourProfileName } from './colour-profile';
 const root = path.join(process.cwd(), '.local-data', 'photos');
 function directory(id: string) {
   if (!isPhotoId(id)) throw new InputError('Invalid photo identifier.');
@@ -13,7 +14,8 @@ function directory(id: string) {
 export async function makePreview(bytes: Buffer) {
   const image = sharp(bytes, { limitInputPixels: 50_000_000, failOn: 'warning' });
   const meta = await image.metadata();
-  if (!['jpeg', 'png'].includes(meta.format ?? '') || (meta.pages ?? 1) !== 1) throw new InputError('Upload a single JPEG or PNG image.');
+  const format = meta.format;
+  if ((format !== 'jpeg' && format !== 'png') || (meta.pages ?? 1) !== 1) throw new InputError('Upload a single JPEG or PNG image.');
   const resized = await image.rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true });
   const { width, height } = resized.info;
   if (Math.min(width, height) < MIN_PREVIEW_SHORT_EDGE || Math.max(width, height) < MIN_PREVIEW_LONG_EDGE) {
@@ -23,7 +25,8 @@ export async function makePreview(bytes: Buffer) {
   const tileWidth = Math.min(360, width), tileHeight = Math.min(180, height);
   const watermark = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${tileWidth}" height="${tileHeight}" viewBox="0 0 360 180"><text x="180" y="100" text-anchor="middle" font-family="sans-serif" font-size="29" font-weight="bold" fill="white" stroke="black" stroke-width=".6" opacity=".65" transform="rotate(-20 180 90)">TIMURS · PREVIEW</text></svg>`);
   const preview = await sharp(resized.data).composite([{ input: watermark, tile: true }]).jpeg({ quality: 82 }).toBuffer();
-  return { preview, width, height, originalWidth: meta.autoOrient.width, originalHeight: meta.autoOrient.height };
+  return { preview, width, height, originalWidth: meta.autoOrient.width, originalHeight: meta.autoOrient.height,
+    format, byteLength: bytes.length, colourProfile: colourProfileName(meta.icc) };
 }
 export async function storePhoto(id: string, original: Buffer, preview: Buffer, location: StorageLocation = LOCAL_STORAGE) {
   storageLocation(id, location);

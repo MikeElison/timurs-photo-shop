@@ -46,17 +46,23 @@ export async function fulfilSession(session: PaymentSession) {
 }
 export async function purchaseByToken(token: unknown) {
   if(!validToken(token)) return undefined;
-  const result=await db.query("SELECT id,photo_title,licence,licence_terms,amount,currency FROM orders WHERE access_hash=$1 AND access_expires_at>now() AND status='paid'",[hashToken(token)]);
+  const result=await db.query(`SELECT o.id,o.photo_title,o.licence,o.licence_terms,o.amount,o.currency,
+    p.retired_at IS NULL AS can_download FROM orders o JOIN photos p ON p.id=o.photo_id
+    WHERE o.access_hash=$1 AND o.access_expires_at>now() AND o.status='paid'`, [hashToken(token)]);
   return result.rows[0];
 }
 export async function issueDownload(token: unknown) {
   if(!validToken(token)) return undefined;
   const download=newToken();
-  const result=await db.query("INSERT INTO download_tokens(token_hash,order_id,expires_at) SELECT $2,id,now()+interval '5 minutes' FROM orders WHERE access_hash=$1 AND access_expires_at>now() AND status='paid' RETURNING order_id",[hashToken(token),hashToken(download)]);
+  const result=await db.query(`INSERT INTO download_tokens(token_hash,order_id,expires_at)
+    SELECT $2,o.id,now()+interval '5 minutes' FROM orders o JOIN photos p ON p.id=o.photo_id
+    WHERE o.access_hash=$1 AND o.access_expires_at>now() AND o.status='paid' AND p.retired_at IS NULL RETURNING order_id`,
+    [hashToken(token),hashToken(download)]);
   return result.rowCount ? download : undefined;
 }
 export async function downloadEntitlement(token: unknown) {
   if(!validToken(token)) return undefined;
-  const result=await db.query("SELECT o.id,o.photo_id,p.storage FROM download_tokens d JOIN orders o ON o.id=d.order_id JOIN photos p ON p.id=o.photo_id WHERE d.token_hash=$1 AND d.expires_at>now() AND o.status='paid'",[hashToken(token)]);
+  const result=await db.query(`SELECT o.id,o.photo_id,p.storage FROM download_tokens d JOIN orders o ON o.id=d.order_id
+    JOIN photos p ON p.id=o.photo_id WHERE d.token_hash=$1 AND d.expires_at>now() AND o.status='paid' AND p.retired_at IS NULL`, [hashToken(token)]);
   return result.rows[0];
 }

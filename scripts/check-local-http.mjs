@@ -10,8 +10,8 @@ const client = new pg.Client(dbConfig);
 await client.connect();
 try {
   const { rows } = await client.query(`WITH visible AS (
-    SELECT id,((row_number() OVER(ORDER BY created_at DESC,id)-1)/$2::int+1)::int AS gallery_page FROM photos WHERE published=true
-  ) SELECT p.id,p.published,coalesce(v.gallery_page,1) AS gallery_page FROM photos p LEFT JOIN visible v USING(id) WHERE p.title=$1 ORDER BY p.id`, ['TEST UPLOAD — sample illustration', GALLERY_PAGE_SIZE]);
+    SELECT id,((row_number() OVER(ORDER BY featured DESC,created_at DESC,id)-1)/$2::int+1)::int AS gallery_page FROM photos WHERE published=true
+  ) SELECT p.id,p.published,coalesce(v.gallery_page,1) AS gallery_page FROM photos p LEFT JOIN visible v USING(id) WHERE p.title=$1 AND p.retired_at IS NULL ORDER BY p.id`, ['TEST UPLOAD — sample illustration', GALLERY_PAGE_SIZE]);
   assert.ok(rows.length > 0, 'No matching uploads found. Upload a photo titled exactly "TEST UPLOAD — sample illustration" through /admin first.');
   const galleries = new Map();
   // Titles are not unique: verify every matching upload rather than requiring

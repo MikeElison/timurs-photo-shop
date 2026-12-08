@@ -18,7 +18,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     {purchases.orders.map(order => <article className="catalogue-message" key={order.id}><h2>{order.photo_title}</h2>
       <p>Order {order.id} · {order.paid_at.toISOString().slice(0, 10)}</p>
       <p>{order.licence} licence</p><details><summary>View purchased licence</summary><p className="licence-terms">{order.licence_terms}</p></details>
-      <form action="/account/download" method="post"><input type="hidden" name="orderId" value={order.id}/><button className="primary-button">Download original</button></form>
+      {order.can_download ? <form action="/account/download" method="post"><input type="hidden" name="orderId" value={order.id}/><button className="primary-button">Download original</button></form>
+        : <p>This test download has been retired.</p>}
     </article>)}
     <Pagination page={purchases.page} hasNext={purchases.hasNext} path="/account"/>
     <p>Download your originals here whenever needed. Each click creates a fresh, short-lived download link.</p>
