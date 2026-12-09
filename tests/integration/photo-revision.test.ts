@@ -54,10 +54,11 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
     assert.ok(edited.last_edited_at > firstDates.last_edited_at);
     const unpublished = await fetch(base + '/admin/photos/unpublish', {
       method: 'POST', redirect: 'manual', headers: { Origin: base, Cookie: cookie },
-      body: new URLSearchParams({ photoId: id, revision: '3', sort: 'edited' }),
+      body: new URLSearchParams({ photoId: id, revision: '3', sort: 'edited', direction: 'oldest' }),
     });
     assert.equal(unpublished.status, 303);
     assert.equal(new URL(unpublished.headers.get('location')!).searchParams.get('sort'), 'edited');
+    assert.equal(new URL(unpublished.headers.get('location')!).searchParams.get('direction'), 'oldest');
     const draft = (await db.query('SELECT published,published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
     assert.equal(draft.published, false);
     assert.deepEqual(draft.published_at, firstDates.published_at);

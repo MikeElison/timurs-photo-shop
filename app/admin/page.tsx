@@ -17,12 +17,12 @@ function PhotoTime({ date }: { date: Date | null }) {
   return date ? <time dateTime={date.toISOString()}>{ukTime.format(date)}</time> : 'Not recorded';
 }
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string; lead?: string; unpublish?: string; q?: string; visibility?: string; sort?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string; lead?: string; unpublish?: string; q?: string; visibility?: string; sort?: string; direction?: string }> }) {
   await requireAdmin();
   const staging = isStagingRuntime();
   const params = await searchParams;
   const page = parsePage(params.page);
-  const filters = collectionFilters(params.q, params.visibility, params.sort);
+  const filters = collectionFilters(params.q, params.visibility, params.sort, params.direction);
   let result, leadPhoto;
   try {
     const [listing, published] = await Promise.all([
@@ -55,9 +55,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <option value="published">Published</option>
       </CollectionSelect>
       <CollectionSelect name="sort" label="Sort by" value={filters.sort}>
-        <option value="">Newest upload</option>
-        <option value="published">Recently published</option>
-        <option value="edited">Recently edited</option>
+        <option value="">Upload date</option>
+        <option value="published">Publication date</option>
+        <option value="edited">Last edited</option>
+      </CollectionSelect>
+      <CollectionSelect name="direction" label="Order" value={filters.direction}>
+        <option value="">Newest first</option>
+        <option value="oldest">Oldest first</option>
       </CollectionSelect>
       {Object.keys(filters).length > 0 && <Link href="/admin">Clear filters</Link>}
     </Form>

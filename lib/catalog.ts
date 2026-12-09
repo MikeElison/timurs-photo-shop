@@ -33,16 +33,17 @@ function catalogueEnabled() {
 }
 const galleryOrder = 'featured DESC, created_at DESC, id';
 
-export async function listUploaded(publishedOnly = true, requestedPage = 1, size = GALLERY_PAGE_SIZE, filters: { q?: string; visibility?: string; sort?: string } = {}) {
+export async function listUploaded(publishedOnly = true, requestedPage = 1, size = GALLERY_PAGE_SIZE, filters: { q?: string; visibility?: string; sort?: string; direction?: string } = {}) {
   const page = parsePage(requestedPage);
   if (!catalogueEnabled()) return pageOf<CataloguePhoto>([], page, size);
-  const dateOrder = filters.sort === 'published' ? 'published_at DESC NULLS LAST, ' :
-    filters.sort === 'edited' ? 'last_edited_at DESC NULLS LAST, ' : '';
+  const direction = filters.direction === 'oldest' ? 'ASC' : 'DESC';
+  const dateColumn = filters.sort === 'published' ? 'published_at' : filters.sort === 'edited' ? 'last_edited_at' : undefined;
+  const catalogueOrder = dateColumn ? `${dateColumn} ${direction} NULLS LAST, created_at DESC` : `created_at ${direction}`;
   const listing = publishedOnly ? `WHERE published ORDER BY ${galleryOrder}` : `
     WHERE retired_at IS NULL AND ($3::text IS NULL OR strpos(lower(title), lower($3)) > 0 OR strpos(lower(collection), lower($3)) > 0)
     AND ($4::boolean IS NULL OR published=$4)
     ORDER BY (id=(SELECT id FROM photos WHERE published ORDER BY ${galleryOrder} LIMIT 1)) DESC,
-      ${dateOrder}created_at DESC, id`;
+      ${catalogueOrder}, id`;
   const values = [size + 1, (page - 1) * size];
   const published = filters.visibility === 'published' ? true : filters.visibility === 'draft' ? false : null;
   const result = await db.query<Row>(`SELECT ${photoColumns} FROM photos ${listing} LIMIT $1 OFFSET $2`, publishedOnly ? values : [...values, filters.q || null, published]);

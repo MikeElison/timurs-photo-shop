@@ -70,9 +70,11 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   await db.query('UPDATE photos SET published=true WHERE id=$1', [photoIds[0]]);
   const lead = (id: string, choice: string) => fetch(base + '/admin/lead-photo', {
     method: 'POST', redirect: 'manual', headers: { Cookie: `timurs_admin=${adminSession}`, Origin: base },
-    body: new URLSearchParams({ photoId: id, choice }),
+    body: new URLSearchParams({ photoId: id, choice, sort: 'published', direction: 'oldest' }),
   });
-  assert.match((await lead(photoIds[0], 'set')).headers.get('location') ?? '', /lead=set/);
+  const leadRedirect = new URL((await lead(photoIds[0], 'set')).headers.get('location')!);
+  assert.equal(leadRedirect.searchParams.get('lead'), 'set');
+  assert.equal(leadRedirect.searchParams.get('direction'), 'oldest');
   await db.query("UPDATE photos SET published=true,created_at=now()+interval '2 seconds' WHERE id=$1", [photoIds[1]]);
   const filteredHtml = await (await fetch(base + '/admin?q=pagINation&visibility=published', {
     headers: { Cookie: 'timurs_admin=' + adminSession },
@@ -94,6 +96,24 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   const sortedEdited = await listUploaded(false, 1, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited' });
   assert.deepEqual(sortedEdited.items.slice(0, 2).map(photo => photo.id), [photoIds[0], photoIds[2]]);
   assert.ok(!(await listUploaded(false, 2, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited' })).items.some(photo => photo.id === photoIds[0]));
+  await db.query(`UPDATE photos SET created_at=now()-interval '2 days',
+    published_at='2026-05-01T10:00:00Z',last_edited_at='2026-05-01T10:00:00Z' WHERE id=$1`, [photoIds[3]]);
+  await db.query(`UPDATE photos SET created_at=now()-interval '3 days',last_edited_at=NULL WHERE id=$1`, [photoIds[4]]);
+  const oldestUploaded = await listUploaded(false, 1, ADMIN_PHOTO_PAGE_SIZE, { direction: 'oldest' });
+  assert.deepEqual(oldestUploaded.items.slice(0, 3).map(photo => photo.id), [photoIds[0], photoIds[4], photoIds[3]]);
+  const publication = await listUploaded(false, 1, ADMIN_PHOTO_PAGE_SIZE, { sort: 'published', direction: 'oldest' });
+  assert.deepEqual(publication.items.slice(0, 3).map(photo => photo.id), [photoIds[0], photoIds[3], photoIds[1]]);
+  assert.ok(publication.items.slice(3).every(photo => photo.publishedAt === null));
+  for (const direction of ['oldest', 'newest']) {
+    const edited = await listUploaded(false, 1, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited', direction });
+    assert.deepEqual(edited.items.slice(0, 2).map(photo => photo.id), [photoIds[0], direction === 'oldest' ? photoIds[3] : photoIds[2]]);
+    const lastPage = await listUploaded(false, 2, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited', direction });
+    assert.deepEqual(lastPage.items.map(photo => photo.id), [photoIds[4]]);
+  }
+  const oldestHtml = await (await fetch(base + '/admin?sort=published&direction=oldest', {
+    headers: { Cookie: 'timurs_admin=' + adminSession },
+  })).text();
+  assert.match(oldestHtml, /href="\/admin\?sort=published&amp;direction=oldest&amp;page=2"/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
   assert.match((await lead(photoIds[2], 'set')).headers.get('location') ?? '', /lead=unavailable/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
