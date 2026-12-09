@@ -15,9 +15,10 @@ after(async () => { await db.end(); });
 async function post(route: string, fields: Record<string, string>, cookie = '', origin = base) {
   return fetch(base + route, { method: 'POST', redirect: 'manual', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields) });
 }
-async function latestToken(email: string) {
+async function latestToken(email: string, expectedSubject?: string) {
   const { rows } = await db.query('SELECT subject,body FROM email_outbox WHERE recipient=$1 ORDER BY created_at DESC,id DESC', [email]);
-  assert.ok(rows[0]?.subject.endsWith('for Timurs Photography'));
+  if (expectedSubject) assert.equal(rows[0]?.subject, expectedSubject);
+  else assert.ok(rows[0]?.subject.endsWith('for Timurs Photography'));
   const match = rows[0]?.body.match(/#token=([a-f0-9]{64})&purpose=(register|login|recover)/);
   assert.ok(match, 'Expected a private fragment link in the local email');
   return { token: match[1], purpose: match[2] };
@@ -51,7 +52,7 @@ test('accounts require email confirmation; verified history includes past and fu
     const sent = await (await fetch(request.headers.get('location')!)).text();
     assert.ok(sent.includes('Check your email')); assert.ok(!sent.includes('name="email"'));
     assert.equal((await db.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount, 0);
-    const fields = await latestToken(email);
+    const fields = await latestToken(email, 'Verify your email for Timurs Photography');
     for (let check = 0; check < 2; check++) {
       const available = await post('/account/check-link', fields);
       assert.deepEqual(await available.json(), { valid: true });
@@ -93,6 +94,21 @@ test('accounts require email confirmation; verified history includes past and fu
     assert.deepEqual((await db.query('SELECT photo_title,licence_terms,currency,amount,email FROM orders WHERE id=$1', [paidId])).rows[0], before);
     assert.equal((await post('/account/logout', {}, cookie)).status, 303);
     assert.equal(await customerIdentity(session), undefined); assert.equal(await customerDownload(session, paidId), undefined);
+
+    // Using the registration form again privately sends a sign-in link.
+    await db.query("UPDATE customer_access_requests SET created_at=now()-interval '2 minutes' WHERE email_hash=$1", [hashToken(email)]);
+    const repeatRegistration = await post('/account/request', { email, purpose: 'register' });
+    assert.equal(repeatRegistration.status, 303);
+    const repeatDestination = new URL(repeatRegistration.headers.get('location')!);
+    assert.equal(repeatDestination.pathname, '/account/email-sent');
+    assert.deepEqual([...repeatDestination.searchParams.keys()], ['retryAt']);
+    const fallback = await latestToken(email, 'Your sign-in link for Timurs Photography');
+    assert.equal(fallback.purpose, 'login');
+    const fallbackSession = await redeemCustomerAccess(fallback.token, fallback.purpose);
+    assert.deepEqual(await customerIdentity(fallbackSession?.session), { email, kind: 'account' });
+    assert.ok((await customerPurchases(fallbackSession?.session))?.orders.some(row => row.id === paidId));
+    assert.equal(await redeemCustomerAccess(fallback.token, fallback.purpose), undefined);
+    assert.equal((await db.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount, 1);
 
     // Fresh login is available only for an account that was explicitly registered.
     await db.query("UPDATE customer_access_requests SET created_at=now()-interval '2 minutes' WHERE email_hash=$1", [hashToken(email)]);

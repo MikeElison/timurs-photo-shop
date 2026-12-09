@@ -13,9 +13,9 @@ export const CUSTOMER_COOKIE = 'timurs_customer';
 export const ACCOUNT_SECONDS = 8 * 3600;
 export const GUEST_SECONDS = 30 * 60;
 
-export async function requestCustomerAccess(address: string, purpose: AccessPurpose): Promise<AccessRequestResult> {
+export async function requestCustomerAccess(address: string, requestedPurpose: AccessPurpose): Promise<AccessRequestResult> {
   const email = normalizeEmail(address);
-  if (!isAccessPurpose(purpose)) throw new Error('Invalid access purpose.');
+  if (!isAccessPurpose(requestedPurpose)) throw new Error('Invalid access purpose.');
   const client = await db.connect();
   try {
     await client.query('BEGIN');
@@ -32,9 +32,12 @@ export async function requestCustomerAccess(address: string, purpose: AccessPurp
       await client.query('COMMIT'); return { blocked: true, ...limit };
     }
     await client.query('INSERT INTO customer_access_requests(email_hash,created_at) VALUES($1,$2)', [hashToken(email), now]);
-    const eligible = purpose === 'register' || (purpose === 'login'
-      ? (await client.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount
-      : (await client.query("SELECT 1 FROM orders WHERE email=$1 AND status='paid' AND archived_at IS NULL LIMIT 1", [email])).rowCount);
+    const hasAccount = requestedPurpose !== 'recover' &&
+      Boolean((await client.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount);
+    const purpose = requestedPurpose === 'register' && hasAccount ? 'login' : requestedPurpose;
+    const eligible = purpose === 'recover'
+      ? (await client.query("SELECT 1 FROM orders WHERE email=$1 AND status='paid' AND archived_at IS NULL LIMIT 1", [email])).rowCount
+      : purpose === 'register' || hasAccount;
     if (eligible) {
       const token = newToken();
       await client.query("INSERT INTO customer_email_tokens(token_hash,email,purpose,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')", [hashToken(token), email, purpose]);
