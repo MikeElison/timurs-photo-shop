@@ -6,7 +6,7 @@ The shop runs on your Mac for development and on password-protected Render stagi
 
 1. Open **Admin** and request a sign-in link using an approved administrator address. Open the email and confirm the sign-in. The link is single-use and valid for ten minutes.
 2. Choose **Add a new photo**. Upload a JPEG or PNG up to 20 MiB and 50 megapixels. Enter a title, collection and description, and set separate Personal and Commercial prices in all three currencies. The app can suggest EUR and USD from GBP using a dated reference rate. Review the suggestions and save the amounts you want to charge.
-3. The photo starts as a **Draft**. Open **Your collection → Edit** and review its watermarked preview. Set **Visibility** to **Published**, then choose **Save changes** to make it visible and available for test checkout.
+3. After a successful upload, the draft appears in **Your collection**. Choose **Edit** and review its watermarked preview. Set **Visibility** to **Published**, then choose **Save changes** to return to the collection and make the photo available for test checkout.
 4. Choose **Use as lead photo** on any published photo to keep it in the large slot on the home page. Without a pinned photo, the latest published upload by upload date takes that slot. If the pinned photo is unpublished, the gallery goes back to the automatic choice.
 5. Choose **Unpublish photo** when you want to take a photo off the shop. It returns to draft, the public preview and detail page become unavailable, and shoppers cannot start a new checkout for it. Existing paid purchases still have download access. A Stripe checkout that was already open can still complete. To put the photo back, choose **Edit**, set **Visibility** to **Published** and save.
 

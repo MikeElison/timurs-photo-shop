@@ -1,5 +1,5 @@
 'use client';
-import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
+import { startTransition, useActionState, useState } from 'react';
 import { uploadPhoto, updatePhoto } from '../app/admin/actions';
 import { prices, type Photo } from '../lib/photos';
 import PriceEditor from './PriceEditor';
@@ -8,19 +8,13 @@ type EditablePhoto = Photo & { id: string; published: boolean; revision: number 
 const oversizedImage = 'Choose an image up to 20 MiB.';
 export default function PhotoForm({ photo }: { photo?: EditablePhoto }) {
   const [state, action, pending] = useActionState(photo ? updatePhoto : uploadPhoto, { message: '' });
-  const formRef = useRef<HTMLFormElement>(null);
-  const [uploadVersion, setUploadVersion] = useState(0);
   const [ratesLoading, setRatesLoading] = useState(false);
   const [fileError, setFileError] = useState('');
   // Each editor keeps the revision it opened until its own save succeeds.
-  const [openedRevision, setOpenedRevision] = useState(photo?.revision);
-  useEffect(() => {
-    if (state.revision !== undefined) setOpenedRevision(state.revision);
-  }, [state.revision]);
-  useEffect(() => { if (state.ok && !photo) { formRef.current?.reset(); setUploadVersion(version => version + 1); } }, [state, photo]);
+  const [openedRevision] = useState(photo?.revision);
   const prefix = photo?.id ?? 'new';
   const [visibility, setVisibility] = useState(photo?.published ? 'published' : 'draft');
-  return <form method="post" ref={formRef} className="photo-form" aria-label={photo ? `Edit ${photo.title}` : 'Add a photo'} onSubmit={event => {
+  return <form method="post" className="photo-form" aria-label={photo ? `Edit ${photo.title}` : 'Add a photo'} onSubmit={event => {
     event.preventDefault();
     if (ratesLoading || pending || state.conflict) return;
     const data = new FormData(event.currentTarget);
@@ -29,15 +23,14 @@ export default function PhotoForm({ photo }: { photo?: EditablePhoto }) {
       setFileError(oversizedImage);
       return;
     }
-    // React's automatic action-form reset can restore a stale visibility selection.
-    // Dispatch explicitly so edits stay visible; only a successful new upload resets.
+    // Preserve the fields on validation errors. A successful action navigates away.
     startTransition(() => action(data));
   }}>
     <fieldset disabled={pending}>
       <legend>{photo ? 'Edit photo and prices' : 'Add a photo'}</legend>
       {photo ? <>
         <input type="hidden" name="id" value={photo.id}/>
-        <input type="hidden" name="revision" value={state.revision ?? openedRevision}/>
+        <input type="hidden" name="revision" value={openedRevision}/>
       </> : <label>Original image
         <input name="photo" type="file" accept="image/jpeg,image/png" required
           aria-invalid={!!fileError} aria-describedby="new-photo-limit new-photo-error"
@@ -52,11 +45,11 @@ export default function PhotoForm({ photo }: { photo?: EditablePhoto }) {
       <textarea name="imageDescription" maxLength={300} defaultValue={photo?.imageDescription} rows={2} aria-describedby={'image-description-help-' + prefix}/>
       <small id={'image-description-help-' + prefix}>Describe what the photograph shows in a sentence, for people who can’t see the image.</small>
     </label>
-    <PriceEditor key={uploadVersion} prefix={prefix} initialPrices={photo?.prices ?? prices} onBusyChange={setRatesLoading}/>
+    <PriceEditor prefix={prefix} initialPrices={photo?.prices ?? prices} onBusyChange={setRatesLoading}/>
       {photo && <label>Visibility<select name="status" value={visibility} onChange={event => setVisibility(event.target.value)}><option value="draft">Draft — hidden from gallery</option><option value="published">Published — preview visible in gallery</option></select></label>}
       <button className="primary-button" type="submit" disabled={pending || ratesLoading || !!fileError || state.conflict}>{pending ? 'Saving…' : photo ? 'Save changes' : 'Upload and save draft'}</button>
     </fieldset>
-    <p role="status" className={state.ok ? 'success' : 'form-error'}>{state.message}</p>
-    {state.conflict && <button type="button" className="text-button" onClick={() => window.location.reload()}>Reload collection</button>}
+    <p role="status" className="form-error">{state.message}</p>
+    {state.conflict && <button type="button" className="text-button" onClick={() => window.location.reload()}>Reload photo editor</button>}
   </form>;
 }

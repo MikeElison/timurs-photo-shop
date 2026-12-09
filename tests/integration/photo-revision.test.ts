@@ -34,20 +34,28 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
         method:'POST',headers:{Origin:base,Cookie:cookie,'Next-Action':action!},body:await encodeReply([{message:''},form]),
       });
       assert.equal(response.status,200);
-      return response.text();
+      return response;
     }
-    assert.match(await save(1,'published','Published now','2.00'),/Saved and published/);
+    async function assertPublished(response: Response) {
+      assert.equal(response.headers.get('x-action-redirect'), '/admin?saved=published;replace');
+      await response.body?.cancel();
+    }
+    await assertPublished(await save(1,'published','Published now','2.00'));
+    const collection = await fetch(base + '/admin?saved=published', { headers: { Cookie: cookie } });
+    assert.match(await collection.text(), /Saved and published to the gallery/);
     const firstDates = (await db.query('SELECT published_at,last_edited_at FROM photos WHERE id=$1', [id])).rows[0];
     assert.ok(firstDates.published_at instanceof Date);
     assert.deepEqual(firstDates.published_at, firstDates.last_edited_at);
-    assert.match(await save(1,'draft','Older tab edit','1.00'),/This photo changed since you opened it/);
+    const stale = await save(1,'draft','Older tab edit','1.00');
+    assert.equal(stale.headers.get('x-action-redirect'), null);
+    assert.match(await stale.text(), /This photo changed since you opened it/);
     const saved = (await db.query('SELECT revision,published,description,prices,published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
     assert.equal(saved.revision,2);
     assert.equal(saved.published,true);
     assert.equal(saved.description,'Published now');
     assert.equal(saved.prices.GBP.personal,200);
     assert.deepEqual(saved.last_edited_at, firstDates.last_edited_at);
-    assert.match(await save(2,'published','Intentional follow-up edit','2.00'),/Saved and published/);
+    await assertPublished(await save(2,'published','Intentional follow-up edit','2.00'));
     const edited = (await db.query('SELECT revision,published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
     assert.equal(edited.revision,3);
     assert.deepEqual(edited.published_at, firstDates.published_at);
@@ -63,7 +71,7 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
     assert.equal(draft.published, false);
     assert.deepEqual(draft.published_at, firstDates.published_at);
     assert.ok(draft.last_edited_at > edited.last_edited_at);
-    assert.match(await save(4,'published','Back on sale','2.00'),/Saved and published/);
+    await assertPublished(await save(4,'published','Back on sale','2.00'));
     const republished = (await db.query('SELECT published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
     assert.ok(republished.published_at > firstDates.published_at);
     assert.deepEqual(republished.published_at, republished.last_edited_at);

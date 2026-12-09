@@ -1,13 +1,14 @@
 'use server';
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
+import { redirect, RedirectType } from 'next/navigation';
 import { db } from '../../lib/db';
 import { requireAdmin } from '../../lib/admin-access';
 import { photoFields, InputError, isPhotoId, parsePhotoRevision, uploadFile } from '../../lib/catalog-validation';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
 import { previewWidths } from '../../lib/responsive-previews';
 import { uploadStorage } from '../../lib/object-storage';
-export type ActionState = { message: string; ok?: boolean; revision?: number; conflict?: boolean };
+export type ActionState = { message: string; conflict?: boolean };
 function failure(error: unknown): ActionState {
   if (error instanceof InputError) return { message: error.message };
   console.error('Catalogue operation failed. Check local database and private storage configuration.');
@@ -41,32 +42,32 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
       if (saved && !saved.rowCount) await removePhoto(id, storage, previewWidths(processed.width, processed.height).map(item => item.size)).catch(() => {});
       throw error;
     }
-    refresh();
-    return { message: 'Draft saved. Open Your collection to review its preview, then publish when ready.', ok: true };
   } catch (error) { return failure(error); }
+  refresh();
+  redirect('/admin?saved=upload', RedirectType.replace);
 }
 export async function updatePhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
   await requireAdmin(true);
+  const status = form.get('status');
   try {
     const id = form.get('id');
     if (typeof id !== 'string' || !isPhotoId(id)) throw new InputError('Invalid photo identifier.');
     const revision = parsePhotoRevision(form.get('revision'));
     if (revision === undefined) {
-      return { message: 'Reload the collection to edit this photo.', conflict: true };
+      return { message: 'Reload the editor to edit this photo.', conflict: true };
     }
     const fields = photoFields(form);
-    const status = form.get('status');
     if (status !== 'published' && status !== 'draft') throw new InputError('Choose Draft or Published.');
-    const result = await db.query<{ revision: number }>(`UPDATE photos
+    const result = await db.query(`UPDATE photos
       SET title=$2, collection=$3, description=$4, prices=$5, published=$6, featured=featured AND $6, revision=revision+1,
         published_at=CASE WHEN $6 AND NOT published THEN now() ELSE published_at END, last_edited_at=now(),
         image_description=CASE WHEN $9 THEN $8 ELSE image_description END
-      WHERE id=$1 AND revision=$7 AND retired_at IS NULL RETURNING revision`,
+      WHERE id=$1 AND revision=$7 AND retired_at IS NULL`,
       [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision), fields.imageDescription, form.has('imageDescription')]);
     if (!result.rowCount) {
-      return { message: 'This photo changed since you opened it or is no longer available. Copy any edits you want to keep, then reload the collection.', conflict: true };
+      return { message: 'This photo changed since you opened it or is no longer available. Copy any edits you want to keep, then reload the editor.', conflict: true };
     }
-    refresh();
-    return { message: status === 'published' ? 'Saved and published to the gallery.' : 'Saved as a draft; hidden from the gallery.', ok: true, revision: result.rows[0].revision };
   } catch (error) { return failure(error); }
+  refresh();
+  redirect(status === 'published' ? '/admin?saved=published' : '/admin?saved=draft', RedirectType.replace);
 }

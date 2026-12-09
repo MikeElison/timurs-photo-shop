@@ -17,7 +17,9 @@ function PhotoTime({ date }: { date: Date | null }) {
   return date ? <time dateTime={date.toISOString()}>{ukTime.format(date)}</time> : 'Not recorded';
 }
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string; lead?: string; unpublish?: string; q?: string; visibility?: string; sort?: string; direction?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{
+  page?: string; lead?: string; unpublish?: string; saved?: string; q?: string; visibility?: string; sort?: string; direction?: string;
+}> }) {
   await requireAdmin();
   const staging = isStagingRuntime();
   const params = await searchParams;
@@ -37,6 +39,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     <Link href="/">← View gallery</Link>
     <p className="eyebrow">{staging ? 'PRIVATE STAGING' : 'LOCAL DEVELOPMENT ONLY'}</p>
     <h1>Your collection</h1>
+    {params.saved === 'upload' && <p className="success" role="status">Photo uploaded and saved as a draft.</p>}
+    {params.saved === 'published' && <p className="success" role="status">Saved and published to the gallery.</p>}
+    {params.saved === 'draft' && <p className="success" role="status">Changes saved. The photo is a draft.</p>}
     <p>Choose <strong>Use as lead photo</strong> on a published photo to keep it at the top of the storefront.</p>
     <p>Choose <strong>Unpublish photo</strong> to return it to draft. Customers who already bought it can still download it.</p>
     {params.lead === 'set' && <p role="status">Lead photo set.</p>}
