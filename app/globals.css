@@ -97,6 +97,11 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
 .admin-search input { width: min(19rem, 76vw); }
 .admin-search button { width: auto; min-height: 44px; padding: .65rem 1rem; }
 .admin-search a, .admin-edit-link { display: inline-flex; align-items: center; min-height: 44px; }
+.collection-filters { column-gap: 1.5rem; }
+.collection-search-fields { display: flex; align-items: end; gap: .5rem; width: min(100%, 26rem); }
+.collection-search-fields label { flex: 1; min-width: 0; }
+.collection-search-fields input { width: 100%; }
+.collection-search-fields button { flex: none; }
 .admin-photo { display: grid; border-top: 1px solid var(--rule); grid-template-columns: clamp(80px, 15vw, 136px) minmax(0, 1fr); gap: 1rem; padding: 1rem 0; }
 .admin-photo img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; background: var(--mount); }
 .admin-photo-details h3 { font-size: 1.35rem; margin: 0; overflow-wrap: anywhere; }

@@ -38,10 +38,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     {params.lead === 'unavailable' && <p role="status">That photo is unavailable for this action. Refresh the collection and try again.</p>}
     {params.unpublish === 'done' && <p role="status">Photo unpublished and saved as a draft.</p>}
     {params.unpublish === 'changed' && <p role="status">This photo changed since you opened the page. Review its current status before trying again.</p>}
-    <Form className="admin-search" action="/admin" scroll={false} role="search" aria-label="Find photographs">
-      <label>Title or collection<input key={filters.q ?? ''} type="search" name="q" maxLength={120} defaultValue={filters.q} /></label>
+    <Form className="admin-search collection-filters" action="/admin" scroll={false} role="search" aria-label="Find photographs">
+      <div className="collection-search-fields">
+        <label>Title or collection<input key={filters.q ?? ''} type="search" name="q" maxLength={120} defaultValue={filters.q} /></label>
+        <button type="submit" className="primary-button">Find photos</button>
+      </div>
       <CollectionStatus value={filters.visibility} />
-      <button type="submit" className="primary-button">Find photos</button>
       {Object.keys(filters).length > 0 && <Link href="/admin">Clear filters</Link>}
     </Form>
     <h2>Uploaded photos</h2>
