@@ -101,6 +101,8 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
 .admin-photo img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; background: var(--mount); }
 .admin-photo-details h3 { font-size: 1.35rem; margin: 0; overflow-wrap: anywhere; }
 .admin-photo-details p { margin: .35rem 0; overflow-wrap: anywhere; }
+.admin-photo-status { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.admin-photo-lead { padding: .25rem .5rem; background: #e2eadf; color: var(--green); font-size: .8rem; }
 .admin-photo-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; }
 .admin-photo-editor img { width: 100%; height: auto; }
 .admin-photo-editor .photo-form { margin-top: 0; min-width: 0; }

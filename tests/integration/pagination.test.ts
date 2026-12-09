@@ -78,11 +78,25 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
     headers: { Cookie: 'timurs_admin=' + adminSession },
   })).text();
   assert.equal((filteredHtml.match(/class="admin-photo"/g) ?? []).length, 2);
+  const pinnedCard = filteredHtml.split('<article class="admin-photo"').slice(1)
+    .find(card => card.includes('/admin/photos/' + photoIds[0]));
+  assert.match(pinnedCard ?? '', /class="admin-photo-lead">Lead photo<\/strong>/);
+  const drafts = await (await fetch(base + '/admin?visibility=draft', {
+    headers: { Cookie: 'timurs_admin=' + adminSession },
+  })).text();
+  assert.match(drafts, /<strong>Lead photo<\/strong>/);
+  assert.doesNotMatch(drafts, /class="admin-photo-lead"/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
   assert.match((await lead(photoIds[2], 'set')).headers.get('location') ?? '', /lead=unavailable/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
   assert.match((await lead(photoIds[0], 'clear')).headers.get('location') ?? '', /lead=cleared/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[1]}`);
+  const automatic = await (await fetch(base + '/admin?visibility=published', {
+    headers: { Cookie: 'timurs_admin=' + adminSession },
+  })).text();
+  const automaticCard = automatic.split('<article class="admin-photo"').slice(1)
+    .find(card => card.includes('/admin/photos/' + photoIds[1]));
+  assert.match(automaticCard ?? '', /class="admin-photo-lead">Automatic lead photo<\/strong>/);
   await db.query('UPDATE photos SET published=false WHERE id=ANY($1)', [photoIds]);
   await db.query('INSERT INTO customer_accounts(email) VALUES($1)',[email]);
   await db.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,'account',now()+interval '5 minutes')",[hashToken(session),email]);

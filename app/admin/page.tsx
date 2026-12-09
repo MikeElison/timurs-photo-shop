@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import Form from 'next/form';
 import Link from 'next/link';
 import { requireAdmin } from '../../lib/admin-access';
 import { listUploaded } from '../../lib/catalog';
 import { collectionFilters } from '../../lib/admin-search';
 import { previewSrcSet } from '../../lib/responsive-previews';
+import CollectionStatus from '../../components/CollectionStatus';
 import Pagination from '../../components/Pagination';
 import { ADMIN_PHOTO_PAGE_SIZE, parsePage } from '../../lib/pagination';
 import { isStagingRuntime } from '../../lib/security';
@@ -15,8 +17,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const page = parsePage(params.page);
   const filters = collectionFilters(params.q, params.visibility);
-  let result;
-  try { result = await listUploaded(false, page, ADMIN_PHOTO_PAGE_SIZE, filters); }
+  let result, leadPhoto;
+  try {
+    const [listing, published] = await Promise.all([
+      listUploaded(false, page, ADMIN_PHOTO_PAGE_SIZE, filters),
+      listUploaded(true, 1, 1),
+    ]);
+    result = listing;
+    leadPhoto = published.items[0];
+  }
   catch { return <section className="intro"><h1>Photo database unavailable</h1><p>{staging ? 'Check the staging database connection and migrations.' : <>Run <code>npm run db:start</code> in the project terminal, then reload this page.</>}</p></section>; }
   return <section className="admin">
     <Link href="/">← View gallery</Link>
@@ -29,15 +38,17 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     {params.lead === 'unavailable' && <p role="status">That photo is unavailable for this action. Refresh the collection and try again.</p>}
     {params.unpublish === 'done' && <p role="status">Photo unpublished and saved as a draft.</p>}
     {params.unpublish === 'changed' && <p role="status">This photo changed since you opened the page. Review its current status before trying again.</p>}
-    <form className="admin-search" action="/admin" role="search" aria-label="Find photographs">
-      <label>Title or collection<input type="search" name="q" maxLength={120} defaultValue={filters.q} /></label>
-      <label>Status<select name="visibility" defaultValue={filters.visibility ?? ''}>
-        <option value="">All photos</option><option value="draft">Draft</option><option value="published">Published</option>
-      </select></label>
-      <button className="primary-button">Find photos</button>
+    <Form className="admin-search" action="/admin" scroll={false} role="search" aria-label="Find photographs">
+      <label>Title or collection<input key={filters.q ?? ''} type="search" name="q" maxLength={120} defaultValue={filters.q} /></label>
+      <CollectionStatus value={filters.visibility} />
+      <button type="submit" className="primary-button">Find photos</button>
       {Object.keys(filters).length > 0 && <Link href="/admin">Clear filters</Link>}
-    </form>
+    </Form>
     <h2>Uploaded photos</h2>
+    {leadPhoto && !result.items.some(photo => photo.id === leadPhoto.id) && <p>
+      <strong>{leadPhoto.featured ? 'Lead photo' : 'Automatic lead photo'}</strong>{' '}
+      <Link href={'/admin/photos/' + leadPhoto.id}>{leadPhoto.title}</Link>
+    </p>}
     {result.items.length === 0 && <p>{Object.keys(filters).length ? 'No photos match these filters on this page.' : page === 1 ? 'No uploads yet. Your first photo will appear here as a draft.' : 'No uploads on this page. Return to the first page to see your collection.'}</p>}
     {result.items.map(photo => <article className="admin-photo" key={photo.id}>
       <img src={photo.preview} srcSet={previewSrcSet(photo)} sizes="136px" width={photo.width} height={photo.height}
@@ -45,7 +56,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <div className="admin-photo-details">
         <h3>{photo.title}</h3>
         <p>{photo.collection}</p>
-        <p className="eyebrow">{photo.published ? 'Published' : 'Draft'}{photo.featured && ' · Lead photo'}</p>
+        <p className="admin-photo-status">
+          <span className="eyebrow">{photo.published ? 'Published' : 'Draft'}</span>
+          {leadPhoto?.id === photo.id && <strong className="admin-photo-lead">
+            {leadPhoto.featured ? 'Lead photo' : 'Automatic lead photo'}
+          </strong>}
+        </p>
         <Link className="admin-edit-link" href={'/admin/photos/' + photo.id} aria-label={'Edit ' + photo.title}>Edit</Link>
         {photo.published && <>
           <p><Link href={`/photos/${photo.slug}`}>Open photo page →</Link></p>

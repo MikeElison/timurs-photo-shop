@@ -10,7 +10,7 @@ The shop runs on your Mac for development and on password-protected Render stagi
 4. Choose **Use as lead photo** on any published photo to keep it in the large slot on the home page. Without a pinned photo, the latest published upload by upload date takes that slot. If the pinned photo is unpublished, the gallery goes back to the automatic choice.
 5. Choose **Unpublish photo** when you want to take a photo off the shop. It returns to draft, the public preview and detail page become unavailable, and shoppers cannot start a new checkout for it. Existing paid purchases still have download access. A Stripe checkout that was already open can still complete. To put the photo back, choose **Edit**, set **Visibility** to **Published** and save.
 
-Find an upload in **Your collection** by title or collection and filter by Draft or Published. Choose **Edit** to update the photo, its accessible image description, or its prices.
+Find an upload in **Your collection** by title or collection. Changing **Status** applies the filter immediately. Look for **Lead photo** or **Automatic lead photo** beside the current lead. Choose **Edit** to update the photo, its accessible image description, or its prices.
 
 The storefront uses watermarked images. The original file is held privately and delivered as uploaded. New uploads show known technical details such as original pixel dimensions, format, download size, aspect ratio and embedded colour profile. Earlier uploads show the specifications recorded for them. Illustrations labelled **Sample artwork** are for demonstrations and cannot be purchased.
 
