@@ -21,6 +21,13 @@ export function proxy(request: NextRequest) {
         status: 401, headers: { ...privateHeaders, 'WWW-Authenticate': 'Basic realm="Timurs Photography staging", charset="UTF-8"' },
       });
     }
+    if (pathname === '/admin/photos/new' && request.method === 'POST') {
+      const traceIds = ['cf-ray', 'rndr-id'].flatMap(name => {
+        const id = request.headers.get(name);
+        return id && /^[A-Za-z0-9-]{1,80}$/.test(id) ? [`${name}=${id}`] : [];
+      });
+      console.info(['Staging photo upload reached Next.js.', ...traceIds].join(' '));
+    }
   } else {
     if (!testFeaturePath.test(pathname)) return NextResponse.next();
     if (process.env.NODE_ENV !== 'development' || process.env.LOCAL_CATALOG !== '1' || !shopHeaders(request.headers)) {
