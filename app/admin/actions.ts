@@ -59,6 +59,7 @@ export async function updatePhoto(_previous: ActionState, form: FormData): Promi
     if (status !== 'published' && status !== 'draft') throw new InputError('Choose Draft or Published.');
     const result = await db.query<{ revision: number }>(`UPDATE photos
       SET title=$2, collection=$3, description=$4, prices=$5, published=$6, featured=featured AND $6, revision=revision+1,
+        published_at=CASE WHEN $6 AND NOT published THEN now() ELSE published_at END, last_edited_at=now(),
         image_description=CASE WHEN $9 THEN $8 ELSE image_description END
       WHERE id=$1 AND revision=$7 AND retired_at IS NULL RETURNING revision`,
       [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision), fields.imageDescription, form.has('imageDescription')]);

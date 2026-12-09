@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     return new Response('Invalid photo or revision.', { status: 400 });
   }
 
-  const result = await db.query(`UPDATE photos SET published=false,featured=false,revision=revision+1
+  const result = await db.query(`UPDATE photos SET published=false,featured=false,revision=revision+1,last_edited_at=now()
     WHERE id=$1 AND revision=$2 AND published AND retired_at IS NULL`, [id, revision]);
   if (result.rowCount) {
     revalidatePath('/');
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const url = new URL('/admin', appOrigin());
   const page = parsePage(form.get('page'));
   if (page > 1) url.searchParams.set('page', String(page));
-  for (const [key, value] of Object.entries(collectionFilters(form.get('q'), form.get('visibility')))) url.searchParams.set(key, value);
+  for (const [key, value] of Object.entries(collectionFilters(form.get('q'), form.get('visibility'), form.get('sort')))) url.searchParams.set(key, value);
   url.searchParams.set('unpublish', result.rowCount ? 'done' : 'changed');
   return Response.redirect(url, 303);
 }

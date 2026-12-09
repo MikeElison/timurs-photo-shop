@@ -34,7 +34,7 @@ export async function requestCustomerAccess(address: string, purpose: AccessPurp
     await client.query('INSERT INTO customer_access_requests(email_hash,created_at) VALUES($1,$2)', [hashToken(email), now]);
     const eligible = purpose === 'register' || (purpose === 'login'
       ? (await client.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount
-      : (await client.query("SELECT 1 FROM orders WHERE email=$1 AND status='paid' LIMIT 1", [email])).rowCount);
+      : (await client.query("SELECT 1 FROM orders WHERE email=$1 AND status='paid' AND archived_at IS NULL LIMIT 1", [email])).rowCount);
     if (eligible) {
       const token = newToken();
       await client.query("INSERT INTO customer_email_tokens(token_hash,email,purpose,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')", [hashToken(token), email, purpose]);
@@ -99,7 +99,8 @@ export async function customerPurchases(token: unknown, requestedPage = 1) {
   const page = parsePage(requestedPage);
   const result = await db.query(`SELECT o.id,o.photo_title,o.licence,o.licence_terms,o.currency,o.amount,o.paid_at,
     p.retired_at IS NULL AS can_download FROM orders o JOIN photos p ON p.id=o.photo_id
-    WHERE o.email=$1 AND o.status='paid' ORDER BY o.paid_at DESC,o.id LIMIT $2 OFFSET $3`, [identity.email, ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE]);
+    WHERE o.email=$1 AND o.status='paid' AND o.archived_at IS NULL
+    ORDER BY o.paid_at DESC,o.id LIMIT $2 OFFSET $3`, [identity.email, ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE]);
   const resultPage = pageOf(result.rows, page, ORDER_PAGE_SIZE);
   return { ...identity, orders: resultPage.items, page, hasNext: resultPage.hasNext };
 }

@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   const url = new URL('/admin', appOrigin());
   const page = parsePage(form.get('page'));
   if (page > 1) url.searchParams.set('page', String(page));
-  for (const [key, value] of Object.entries(collectionFilters(form.get('q'), form.get('visibility')))) url.searchParams.set(key, value);
+  for (const [key, value] of Object.entries(collectionFilters(form.get('q'), form.get('visibility'), form.get('sort')))) url.searchParams.set(key, value);
   url.searchParams.set('lead', notice);
   return Response.redirect(url, 303);
 }

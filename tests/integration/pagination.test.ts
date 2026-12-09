@@ -86,11 +86,20 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   })).text();
   assert.match(drafts, /<strong>Lead photo<\/strong>/);
   assert.doesNotMatch(drafts, /class="admin-photo-lead"/);
+  await db.query("UPDATE photos SET published_at='2026-06-01T10:00:00Z',last_edited_at='2026-06-01T10:00:00Z' WHERE id=$1", [photoIds[0]]);
+  await db.query("UPDATE photos SET published_at='2026-06-02T10:00:00Z' WHERE id=$1", [photoIds[1]]);
+  await db.query("UPDATE photos SET last_edited_at=now()+interval '1 day' WHERE id=$1", [photoIds[2]]);
+  const sortedPublication = await listUploaded(false, 1, ADMIN_PHOTO_PAGE_SIZE, { sort: 'published' });
+  assert.deepEqual(sortedPublication.items.slice(0, 2).map(photo => photo.id), photoIds.slice(0, 2));
+  const sortedEdited = await listUploaded(false, 1, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited' });
+  assert.deepEqual(sortedEdited.items.slice(0, 2).map(photo => photo.id), [photoIds[0], photoIds[2]]);
+  assert.ok(!(await listUploaded(false, 2, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited' })).items.some(photo => photo.id === photoIds[0]));
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
   assert.match((await lead(photoIds[2], 'set')).headers.get('location') ?? '', /lead=unavailable/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
   assert.match((await lead(photoIds[0], 'clear')).headers.get('location') ?? '', /lead=cleared/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[1]}`);
+  assert.equal((await listUploaded(false, 1, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited' })).items[0].id, photoIds[1]);
   const automatic = await (await fetch(base + '/admin?visibility=published', {
     headers: { Cookie: 'timurs_admin=' + adminSession },
   })).text();
@@ -105,10 +114,18 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
     VALUES($1,$2,$3,'Paged purchase snapshot','personal','TEST licence','GBP',1500,'paid',now()+$4*interval '1 second')`,[id,photoIds[0],email,index]);
   await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at)
     VALUES($1,$2,$3,'Other buyer secret','personal','TEST licence','GBP',1500,'paid',now())`,[randomUUID(),photoIds[0],other]);
+  const archivedId = randomUUID();
+  await db.query("UPDATE photos SET retired_at=now(),files_removed_at=now() WHERE id=$1", [photoIds[2]]);
+  await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at,archived_at)
+    VALUES($1,$2,$3,'Archived test purchase','personal','TEST licence','GBP',1500,'paid',now()-interval '1 day',now())`,
+    [archivedId, photoIds[2], email]);
   const headers = { Cookie: 'timurs_admin=' + adminSession };
   const byReference = await (await fetch(base + '/admin/orders?q=' + ids[0], { headers })).text();
   assert.ok(byReference.includes(ids[0]));
   assert.ok(!byReference.includes(ids[1]));
+  const archived = await (await fetch(base + '/admin/orders?q=' + archivedId, { headers })).text();
+  assert.match(archived, /No orders match this search/);
+  assert.doesNotMatch(archived, /Archived test purchase/);
   const byEmail = await (await fetch(base + '/admin/orders?q=' + encodeURIComponent(other.toUpperCase()), { headers })).text();
   assert.ok(byEmail.includes('Other buyer secret'));
   assert.ok(!byEmail.includes('Paged purchase snapshot'));
@@ -119,6 +136,7 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   const html=await (await fetch(base+'/account?page=2',{headers:{Cookie:`timurs_customer=${session}`}})).text();
   assert.ok(html.includes(older!.orders[0].id));assert.ok(html.includes('Previous page'));
   assert.ok(!html.includes('Other buyer secret'));
+  assert.ok(!html.includes('Archived test purchase'));
   const missing=await (await fetch(`${base}/purchases/access?token=${newToken()}`)).text();
   assert.ok(missing.includes('This purchase link can’t be used'));assert.ok(missing.includes('/purchases/recover'));
  } finally {

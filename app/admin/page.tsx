@@ -5,18 +5,24 @@ import { requireAdmin } from '../../lib/admin-access';
 import { listUploaded } from '../../lib/catalog';
 import { collectionFilters } from '../../lib/admin-search';
 import { previewSrcSet } from '../../lib/responsive-previews';
-import CollectionStatus from '../../components/CollectionStatus';
+import CollectionSelect from '../../components/CollectionSelect';
 import Pagination from '../../components/Pagination';
 import { ADMIN_PHOTO_PAGE_SIZE, parsePage } from '../../lib/pagination';
 import { isStagingRuntime } from '../../lib/security';
 export const metadata: Metadata = { title: 'Photo administration | Timurs' };
 export const dynamic = 'force-dynamic';
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string; lead?: string; unpublish?: string; q?: string; visibility?: string }> }) {
+const ukTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
+
+function PhotoTime({ date }: { date: Date | null }) {
+  return date ? <time dateTime={date.toISOString()}>{ukTime.format(date)}</time> : 'Not recorded';
+}
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string; lead?: string; unpublish?: string; q?: string; visibility?: string; sort?: string }> }) {
   await requireAdmin();
   const staging = isStagingRuntime();
   const params = await searchParams;
   const page = parsePage(params.page);
-  const filters = collectionFilters(params.q, params.visibility);
+  const filters = collectionFilters(params.q, params.visibility, params.sort);
   let result, leadPhoto;
   try {
     const [listing, published] = await Promise.all([
@@ -43,10 +49,20 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <label>Title or collection<input key={filters.q ?? ''} type="search" name="q" maxLength={120} defaultValue={filters.q} /></label>
         <button type="submit" className="primary-button">Find photos</button>
       </div>
-      <CollectionStatus value={filters.visibility} />
+      <CollectionSelect name="visibility" label="Status" value={filters.visibility}>
+        <option value="">All photos</option>
+        <option value="draft">Draft</option>
+        <option value="published">Published</option>
+      </CollectionSelect>
+      <CollectionSelect name="sort" label="Sort by" value={filters.sort}>
+        <option value="">Newest upload</option>
+        <option value="published">Recently published</option>
+        <option value="edited">Recently edited</option>
+      </CollectionSelect>
       {Object.keys(filters).length > 0 && <Link href="/admin">Clear filters</Link>}
     </Form>
     <h2>Uploaded photos</h2>
+    {result.items.length > 0 && <p>Dates and times are shown in UK time.</p>}
     {leadPhoto && !result.items.some(photo => photo.id === leadPhoto.id) && <p>
       <strong>{leadPhoto.featured ? 'Lead photo' : 'Automatic lead photo'}</strong>{' '}
       <Link href={'/admin/photos/' + leadPhoto.id}>{leadPhoto.title}</Link>
@@ -64,6 +80,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             {leadPhoto.featured ? 'Lead photo' : 'Automatic lead photo'}
           </strong>}
         </p>
+        <dl className="admin-photo-dates">
+          <div><dt>{photo.published ? 'Published' : 'Last published'}</dt><dd><PhotoTime date={photo.publishedAt} /></dd></div>
+          <div><dt>Last edited</dt><dd><PhotoTime date={photo.lastEditedAt} /></dd></div>
+        </dl>
         <Link className="admin-edit-link" href={'/admin/photos/' + photo.id} aria-label={'Edit ' + photo.title}>Edit</Link>
         {photo.published && <>
           <p><Link href={`/photos/${photo.slug}`}>Open photo page →</Link></p>

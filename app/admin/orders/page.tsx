@@ -52,7 +52,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   };
   const result = await db.query<Order>(`SELECT id,email,photo_title,photo_collection,licence,licence_terms,amount,currency,
     status,created_at,paid_at,payment_issue,payment_checked_at,stripe_session_id IS NOT NULL AS has_checkout
-    FROM orders WHERE (NOT $3::boolean OR payment_issue IS NOT NULL) AND
+    FROM orders WHERE archived_at IS NULL AND (NOT $3::boolean OR payment_issue IS NOT NULL) AND
     ($4::text = '' OR id=$5::uuid OR email=$4) ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`,
   [ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE, attentionOnly, q.toLowerCase(), orderId]);
   const orders = pageOf(result.rows, page, ORDER_PAGE_SIZE);

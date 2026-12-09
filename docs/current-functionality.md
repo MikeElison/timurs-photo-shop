@@ -12,6 +12,8 @@ The shop runs on your Mac for development and on password-protected Render stagi
 
 Find an upload in **Your collection** by title or collection. Changing **Status** applies the filter immediately. Look for **Lead photo** or **Automatic lead photo** beside the current lead. Choose **Edit** to update the photo, its accessible image description, or its prices.
 
+**Sort by** offers newest upload, most recent publication and most recent edit. The lead photo comes first when it matches the filters. Dates use UK time. Republishing records a fresh publication date, and older photos show **Not recorded** for any date the shop has yet to capture.
+
 The storefront uses watermarked images. The original file is held privately and delivered as uploaded. New uploads show known technical details such as original pixel dimensions, format, download size, aspect ratio and embedded colour profile. Earlier uploads show the specifications recorded for them. Illustrations labelled **Sample artwork** are for demonstrations and cannot be purchased.
 
 ## What the buyer does

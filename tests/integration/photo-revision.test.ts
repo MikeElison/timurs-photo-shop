@@ -37,14 +37,35 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
       return response.text();
     }
     assert.match(await save(1,'published','Published now','2.00'),/Saved and published/);
+    const firstDates = (await db.query('SELECT published_at,last_edited_at FROM photos WHERE id=$1', [id])).rows[0];
+    assert.ok(firstDates.published_at instanceof Date);
+    assert.deepEqual(firstDates.published_at, firstDates.last_edited_at);
     assert.match(await save(1,'draft','Older tab edit','1.00'),/This photo changed since you opened it/);
-    const saved = (await db.query('SELECT revision,published,description,prices FROM photos WHERE id=$1',[id])).rows[0];
+    const saved = (await db.query('SELECT revision,published,description,prices,published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
     assert.equal(saved.revision,2);
     assert.equal(saved.published,true);
     assert.equal(saved.description,'Published now');
     assert.equal(saved.prices.GBP.personal,200);
+    assert.deepEqual(saved.last_edited_at, firstDates.last_edited_at);
     assert.match(await save(2,'published','Intentional follow-up edit','2.00'),/Saved and published/);
-    assert.equal((await db.query('SELECT revision FROM photos WHERE id=$1',[id])).rows[0].revision,3);
+    const edited = (await db.query('SELECT revision,published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
+    assert.equal(edited.revision,3);
+    assert.deepEqual(edited.published_at, firstDates.published_at);
+    assert.ok(edited.last_edited_at > firstDates.last_edited_at);
+    const unpublished = await fetch(base + '/admin/photos/unpublish', {
+      method: 'POST', redirect: 'manual', headers: { Origin: base, Cookie: cookie },
+      body: new URLSearchParams({ photoId: id, revision: '3', sort: 'edited' }),
+    });
+    assert.equal(unpublished.status, 303);
+    assert.equal(new URL(unpublished.headers.get('location')!).searchParams.get('sort'), 'edited');
+    const draft = (await db.query('SELECT published,published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
+    assert.equal(draft.published, false);
+    assert.deepEqual(draft.published_at, firstDates.published_at);
+    assert.ok(draft.last_edited_at > edited.last_edited_at);
+    assert.match(await save(4,'published','Back on sale','2.00'),/Saved and published/);
+    const republished = (await db.query('SELECT published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
+    assert.ok(republished.published_at > firstDates.published_at);
+    assert.deepEqual(republished.published_at, republished.last_edited_at);
   } finally {
     await db.query('DELETE FROM photos WHERE id=$1',[id]);
     await db.query('DELETE FROM administrators WHERE email=$1',[email]);
