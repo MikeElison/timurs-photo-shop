@@ -33,7 +33,10 @@ function salePrice(form: FormData, currency: Currency, licence: 'personal' | 'co
 export function photoFields(form: FormData) {
   const prices = {} as Prices;
   for (const currency of currencies) prices[currency] = { personal: salePrice(form, currency, 'personal'), commercial: salePrice(form, currency, 'commercial') };
-  return { title: textField(form, 'title', 120), collection: textField(form, 'collection', 80), description: textField(form, 'description', 2000), prices };
+  const description = form.get('imageDescription');
+  const imageDescription = typeof description === 'string' ? description.trim() : '';
+  if (imageDescription.length > 300) throw new InputError('Image description: enter up to 300 characters.');
+  return { imageDescription: imageDescription || null, title: textField(form, 'title', 120), collection: textField(form, 'collection', 80), description: textField(form, 'description', 2000), prices };
 }
 export const isPhotoId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 

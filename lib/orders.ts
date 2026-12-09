@@ -27,17 +27,20 @@ export async function fulfilSession(session: PaymentSession) {
     if (!order || !checkoutMatchesOrder(session, order)) throw new Error('Checkout does not match the recorded order.');
     if(order.status!=='paid') {
       if (!['pending', 'checkout_failed', 'expired'].includes(order.status)) throw new Error('Order cannot be fulfilled.');
-      const token=newToken();
+      // Serialize fulfilment with a permanent test catalogue retirement.
+      const photo = (await client.query('SELECT retired_at FROM photos WHERE id=$1 FOR SHARE', [order.photo_id])).rows[0];
+      const retired = Boolean(photo?.retired_at);
+      const token = retired ? null : newToken();
       const photoCollection = order.photo_collection ? `Collection: ${order.photo_collection}\n` : '';
       // Recover uncertain Checkout responses using the verified paid session,
       // even if the creating request failed before it saved the session ID.
       const paid = await client.query(`UPDATE orders SET status='paid', stripe_session_id=$3, paid_at=now(),
-        access_hash=$2, access_expires_at=now()+interval '30 days', payment_check_after=NULL,
-        payment_check_token=NULL, payment_issue=NULL WHERE id=$1 RETURNING paid_at`, [order.id, hashToken(token), session.id]);
+        access_hash=$2, access_expires_at=CASE WHEN $2::text IS NOT NULL THEN now()+interval '30 days' END, payment_check_after=NULL,
+        payment_check_token=NULL, payment_issue=$4 WHERE id=$1 RETURNING paid_at`, [order.id, token ? hashToken(token) : null, session.id, retired ? 'photo_retired' : null]);
       await queueMail(client, {
         dedupeKey: `purchase:${order.id}`, recipient: order.email,
-        subject: 'Your Timurs Photography test purchase and receipt',
-        body: `TEST PURCHASE — no real payment\nPurchased: ${paid.rows[0].paid_at.toUTCString()}\nOrder: ${order.id}\nPhoto: ${order.photo_title}\n${photoCollection}Licence: ${order.licence}\n\nLicence terms:\n${order.licence_terms}\n\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\nA PDF copy of this receipt is attached.\n\nAccess your purchase: ${appOrigin()}/purchases/access#token=${token}\nThis private link works for 30 days in this test environment. It can create fresh download links valid for five minutes. Keep it private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`,
+        subject: retired ? 'Your test purchase receipt · original unavailable' : 'Your Timurs Photography test purchase and receipt',
+        body: `TEST PURCHASE — no real payment\nPurchased: ${paid.rows[0].paid_at.toUTCString()}\nOrder: ${order.id}\nPhoto: ${order.photo_title}\n${photoCollection}Licence: ${order.licence}\n\nLicence terms:\n${order.licence_terms}\n\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\nA PDF copy of this receipt is attached.` + (retired ? '\n\nThis test payment was confirmed after the photo was permanently retired. Its original is unavailable.' : `\n\nAccess your purchase: ${appOrigin()}/purchases/access#token=${token}\nThis private link works for 30 days in this test environment. It can create fresh download links valid for five minutes. Keep it private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`),
         receiptOrderId: order.id, validForSeconds: 30 * 86400,
       });
     }

@@ -1,3 +1,4 @@
+import { testOrigin } from './test-environment.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ import { ADMIN_PHOTO_PAGE_SIZE, GALLERY_PAGE_SIZE, ORDER_PAGE_SIZE } from '../..
 import { prices } from '../../lib/photos';
 import sharp from 'sharp';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
-const base='http://127.0.0.1:3000';
+const base=testOrigin;
 after(async()=>{await db.end();});
 test('public gallery pages are bounded and publication changes are visible on the next request',async()=>{
  const previous=process.env.LOCAL_CATALOG;process.env.LOCAL_CATALOG='1';
@@ -63,6 +64,8 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   const adminHtml=await (await fetch(base+'/admin',{headers:{Cookie:`timurs_admin=${adminSession}`}})).text();
   assert.equal((adminHtml.match(/class="admin-photo"/g)??[]).length,ADMIN_PHOTO_PAGE_SIZE);
   assert.ok(adminHtml.includes('Next page'));
+  assert.ok(!adminHtml.includes('class="photo-form"'));
+  assert.ok(adminHtml.includes('aria-label="Edit Pagination fixture"'));
   // Pin an older published item, then add a newer one to the public collection.
   await db.query('UPDATE photos SET published=true WHERE id=$1', [photoIds[0]]);
   const lead = (id: string, choice: string) => fetch(base + '/admin/lead-photo', {
@@ -71,6 +74,10 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   });
   assert.match((await lead(photoIds[0], 'set')).headers.get('location') ?? '', /lead=set/);
   await db.query("UPDATE photos SET published=true,created_at=now()+interval '2 seconds' WHERE id=$1", [photoIds[1]]);
+  const filteredHtml = await (await fetch(base + '/admin?q=pagINation&visibility=published', {
+    headers: { Cookie: 'timurs_admin=' + adminSession },
+  })).text();
+  assert.equal((filteredHtml.match(/class="admin-photo"/g) ?? []).length, 2);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
   assert.match((await lead(photoIds[2], 'set')).headers.get('location') ?? '', /lead=unavailable/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
@@ -84,6 +91,13 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
     VALUES($1,$2,$3,'Paged purchase snapshot','personal','TEST licence','GBP',1500,'paid',now()+$4*interval '1 second')`,[id,photoIds[0],email,index]);
   await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at)
     VALUES($1,$2,$3,'Other buyer secret','personal','TEST licence','GBP',1500,'paid',now())`,[randomUUID(),photoIds[0],other]);
+  const headers = { Cookie: 'timurs_admin=' + adminSession };
+  const byReference = await (await fetch(base + '/admin/orders?q=' + ids[0], { headers })).text();
+  assert.ok(byReference.includes(ids[0]));
+  assert.ok(!byReference.includes(ids[1]));
+  const byEmail = await (await fetch(base + '/admin/orders?q=' + encodeURIComponent(other.toUpperCase()), { headers })).text();
+  assert.ok(byEmail.includes('Other buyer secret'));
+  assert.ok(!byEmail.includes('Paged purchase snapshot'));
   const history=await customerPurchases(session),older=await customerPurchases(session,2);
   assert.equal(history?.orders.length,ORDER_PAGE_SIZE);assert.equal(history?.hasNext,true);
   assert.equal(older?.orders.length,1);assert.equal(older?.hasNext,false);

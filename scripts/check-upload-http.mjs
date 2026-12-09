@@ -1,3 +1,4 @@
+import { testOrigin } from '../tests/integration/test-environment.mjs';
 // Integration regression: every upload is invalid, so no photos are saved.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { db } from '../lib/db.ts';
 import { newToken, hashToken } from '../lib/security.ts';
 const require = createRequire(import.meta.url);
 const { encodeReply } = require('next/dist/compiled/react-server-dom-turbopack/client.node');
-const base = 'http://127.0.0.1:3000';
+const base = testOrigin;
 const email = `upload-regression-${randomUUID()}@example.invalid`;
 const token = newToken();
 const cookie = `timurs_admin=${token}`;

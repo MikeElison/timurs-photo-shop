@@ -1,3 +1,4 @@
+import { adminSearch } from '../../../../lib/admin-search';
 import { requireAdmin } from '../../../../lib/admin-access';
 import { isPhotoId } from '../../../../lib/catalog-validation';
 import { smallForm } from '../../../../lib/http-form';
@@ -19,6 +20,8 @@ export async function POST(request: Request) {
   const page = parsePage(form.get('page'));
   if (page > 1) url.searchParams.set('page', String(page));
   if (form.get('filter') === 'attention') url.searchParams.set('filter', 'attention');
+  const q = adminSearch(form.get('q'));
+  if (q) url.searchParams.set('q', q);
   url.searchParams.set('notice', queued ? 'queued' : 'unavailable');
   return Response.redirect(url, 303);
 }

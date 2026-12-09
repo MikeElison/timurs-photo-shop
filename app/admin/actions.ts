@@ -5,6 +5,7 @@ import { db } from '../../lib/db';
 import { requireAdmin } from '../../lib/admin-access';
 import { photoFields, InputError, isPhotoId, parsePhotoRevision, uploadFile } from '../../lib/catalog-validation';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
+import { previewWidths } from '../../lib/responsive-previews';
 import { uploadStorage } from '../../lib/object-storage';
 export type ActionState = { message: string; ok?: boolean; revision?: number; conflict?: boolean };
 function failure(error: unknown): ActionState {
@@ -27,17 +28,17 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
     }
     const id = randomUUID();
     const storage = uploadStorage(id);
-    await storePhoto(id, bytes, processed.preview, storage);
+    await storePhoto(id, bytes, processed.preview, storage, processed.variants);
     try {
       await db.query(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage,
-        original_format,original_bytes,original_colour_profile) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        original_format,original_bytes,original_colour_profile,image_description,responsive_preview) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true)`,
       [id, fields.title, fields.collection, fields.description, processed.width, processed.height, processed.originalWidth,
-        processed.originalHeight, fields.prices, storage, processed.format, processed.byteLength, processed.colourProfile]);
+        processed.originalHeight, fields.prices, storage, processed.format, processed.byteLength, processed.colourProfile, fields.imageDescription]);
     } catch (error) {
       // A lost response is not proof the INSERT failed. Keep the files if we
       // cannot establish that the database has no row referring to them.
       const saved = await db.query('SELECT 1 FROM photos WHERE id=$1', [id]).catch(() => undefined);
-      if (saved && !saved.rowCount) await removePhoto(id, storage).catch(() => {});
+      if (saved && !saved.rowCount) await removePhoto(id, storage, previewWidths(processed.width, processed.height).map(item => item.size)).catch(() => {});
       throw error;
     }
     refresh();
@@ -57,9 +58,10 @@ export async function updatePhoto(_previous: ActionState, form: FormData): Promi
     const status = form.get('status');
     if (status !== 'published' && status !== 'draft') throw new InputError('Choose Draft or Published.');
     const result = await db.query<{ revision: number }>(`UPDATE photos
-      SET title=$2, collection=$3, description=$4, prices=$5, published=$6, featured=featured AND $6, revision=revision+1
+      SET title=$2, collection=$3, description=$4, prices=$5, published=$6, featured=featured AND $6, revision=revision+1,
+        image_description=CASE WHEN $9 THEN $8 ELSE image_description END
       WHERE id=$1 AND revision=$7 AND retired_at IS NULL RETURNING revision`,
-      [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision)]);
+      [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision), fields.imageDescription, form.has('imageDescription')]);
     if (!result.rowCount) {
       return { message: 'This photo changed since you opened it or is no longer available. Copy any edits you want to keep, then reload the collection.', conflict: true };
     }

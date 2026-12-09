@@ -143,7 +143,7 @@ waiting or alteration of real customer orders is needed.
 
 ## Verification
 
-With PostgreSQL and the development server running:
+With PostgreSQL command-line tools installed:
 
 ```sh
 npm test

@@ -1,3 +1,4 @@
+import { previewFilename, previewSizes, previewWidths, type PreviewSize, type PreviewVariants } from './responsive-previews';
 import sharp from 'sharp';
 import { mkdir, writeFile, rm, readFile, open, stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -25,12 +26,16 @@ export async function makePreview(bytes: Buffer) {
   const tileWidth = Math.min(360, width), tileHeight = Math.min(180, height);
   const watermark = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${tileWidth}" height="${tileHeight}" viewBox="0 0 360 180"><text x="180" y="100" text-anchor="middle" font-family="sans-serif" font-size="29" font-weight="bold" fill="white" stroke="black" stroke-width=".6" opacity=".65" transform="rotate(-20 180 90)">TIMURS · PREVIEW</text></svg>`);
   const preview = await sharp(resized.data).composite([{ input: watermark, tile: true }]).jpeg({ quality: 82 }).toBuffer();
-  return { preview, width, height, originalWidth: meta.autoOrient.width, originalHeight: meta.autoOrient.height,
+  const variants: PreviewVariants = {};
+  for (const candidate of previewWidths(width, height)) {
+    variants[candidate.size] = await sharp(preview).resize({ width: candidate.width }).jpeg({ quality: 78 }).toBuffer();
+  }
+  return { preview, variants, width, height, originalWidth: meta.autoOrient.width, originalHeight: meta.autoOrient.height,
     format, byteLength: bytes.length, colourProfile: colourProfileName(meta.icc) };
 }
-export async function storePhoto(id: string, original: Buffer, preview: Buffer, location: StorageLocation = LOCAL_STORAGE) {
+export async function storePhoto(id: string, original: Buffer, preview: Buffer, location: StorageLocation = LOCAL_STORAGE, variants: PreviewVariants = {}) {
   storageLocation(id, location);
-  if (location.backend === 's3') return new ObjectPhotoStore().put(location, original, preview);
+  if (location.backend === 's3') return new ObjectPhotoStore().put(location, original, preview, variants);
   const folder = directory(id);
   await mkdir(root, { recursive: true, mode: 0o700 });
   // Claim a new directory atomically. If it already exists, fail outside the
@@ -38,18 +43,22 @@ export async function storePhoto(id: string, original: Buffer, preview: Buffer, 
   await mkdir(folder, { mode: 0o700 });
   try {
     await writeFile(path.join(folder, 'original'), original, { flag: 'wx', mode: 0o600 });
-    await writeFile(path.join(folder, 'preview.jpg'), preview, { flag: 'wx', mode: 0o600 });
+    await writeFile(path.join(folder, previewFilename()), preview, { flag: 'wx', mode: 0o600 });
+    for (const size of previewSizes) {
+      const bytes = variants[size];
+      if (bytes) await writeFile(path.join(folder, previewFilename(size)), bytes, { flag: 'wx', mode: 0o600 });
+    }
   } catch (error) { await removePhoto(id); throw error; }
 }
-export async function removePhoto(id: string, location: StorageLocation = LOCAL_STORAGE) {
+export async function removePhoto(id: string, location: StorageLocation = LOCAL_STORAGE, sizes: readonly PreviewSize[] = []) {
   storageLocation(id, location);
-  if (location.backend === 's3') return new ObjectPhotoStore().remove(location);
+  if (location.backend === 's3') return new ObjectPhotoStore().remove(location, sizes);
   await rm(directory(id), { recursive: true, force: true });
 }
-export async function readPreview(id: string, location: StorageLocation = LOCAL_STORAGE) {
+export async function readPreview(id: string, location: StorageLocation = LOCAL_STORAGE, size?: PreviewSize) {
   storageLocation(id, location);
-  if (location.backend === 's3') return new ObjectPhotoStore().preview(location);
-  return readFile(path.join(directory(id), 'preview.jpg'));
+  if (location.backend === 's3') return new ObjectPhotoStore().preview(location, size);
+  return readFile(path.join(directory(id), previewFilename(size)));
 }
 export async function assertOriginal(id: string, location: StorageLocation = LOCAL_STORAGE) {
   storageLocation(id, location);

@@ -1,3 +1,4 @@
+import { previewSrcSet } from '../lib/responsive-previews';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Pagination from '../components/Pagination';
@@ -14,7 +15,8 @@ function PhotoCard({ photo, featured = false, eager = false }: { photo: Photo; f
   const Title = featured ? 'h2' : 'h3';
   return <article className={`photo-card${featured ? ' featured-photo' : ''}`}>
     <Link className="photo-card-image" href={href} aria-label={`View ${photo.title}`}>
-      <img src={photo.preview} width={photo.width} height={photo.height} loading={featured || eager ? 'eager' : 'lazy'}
+      <img src={photo.preview} srcSet={previewSrcSet(photo)}
+        sizes={featured ? '(max-width: 760px) 90vw, 58vw' : '(max-width: 540px) 90vw, (max-width: 980px) 44vw, 30vw'} width={photo.width} height={photo.height} loading={featured || eager ? 'eager' : 'lazy'}
         fetchPriority={featured ? 'high' : undefined} decoding="async"
         alt={`${photo.sample ? 'Sample illustration' : 'Watermarked photograph'}: ${photo.title}`} />
       <span className="photo-preview-label">{photo.sample ? 'Sample artwork' : 'Watermarked preview'}</span>

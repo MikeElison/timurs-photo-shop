@@ -1,3 +1,5 @@
+import { adminSearch } from '../../../lib/admin-search';
+import { isPhotoId } from '../../../lib/catalog-validation';
 import Link from 'next/link';
 import Pagination from '../../../components/Pagination';
 import { requireAdmin } from '../../../lib/admin-access';
@@ -30,22 +32,29 @@ type Order = {
 };
 
 function orderStatus(order: Order) {
-  if (order.status === 'paid') return 'Paid';
+  if (order.status === 'paid') return order.payment_issue === 'photo_retired' ? 'Paid · file retired' : 'Paid';
   if (order.status === 'expired') return 'Checkout expired';
   if (order.payment_issue) return 'Needs attention';
   return order.payment_checked_at ? 'Checkout open' : 'Awaiting payment check';
 }
 
-export default async function Orders({ searchParams }: { searchParams: Promise<{ page?: string; filter?: string; notice?: string }> }) {
+export default async function Orders({ searchParams }: { searchParams: Promise<{ page?: string; filter?: string; notice?: string; q?: string }> }) {
   await requireAdmin();
   const params = await searchParams;
   const page = parsePage(params.page);
   const attentionOnly = params.filter === 'attention';
-  const attentionWhere = attentionOnly ? "WHERE status IN ('pending', 'checkout_failed') AND payment_issue IS NOT NULL" : '';
+  const q = adminSearch(params.q);
+  const orderId = isPhotoId(q.toLowerCase()) ? q.toLowerCase() : null;
+  const query = { ...(q ? { q } : {}), ...(attentionOnly ? { filter: 'attention' } : {}) };
+  const filterHref = (filter?: 'attention') => {
+    const search = new URLSearchParams({ ...(q ? { q } : {}), ...(filter ? { filter } : {}) });
+    return search.size ? ordersPath + '?' + search : ordersPath;
+  };
   const result = await db.query<Order>(`SELECT id,email,photo_title,photo_collection,licence,licence_terms,amount,currency,
     status,created_at,paid_at,payment_issue,payment_checked_at,stripe_session_id IS NOT NULL AS has_checkout
-    FROM orders ${attentionWhere} ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`,
-  [ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE]);
+    FROM orders WHERE (NOT $3::boolean OR payment_issue IS NOT NULL) AND
+    ($4::text = '' OR id=$5::uuid OR email=$4) ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`,
+  [ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE, attentionOnly, q.toLowerCase(), orderId]);
   const orders = pageOf(result.rows, page, ORDER_PAGE_SIZE);
   const stripeConfigured = stripeSandboxKeyConfigured();
 
@@ -55,12 +64,18 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     <p>Amounts and licence terms are recorded at checkout. Times are shown in UK time.</p>
     {stripeConfigured && <p><strong>Check payment</strong> appears on unresolved orders with a saved Stripe checkout.</p>}
     <nav aria-label="Order filters" className="order-filters">
-      <Link href={ordersPath} aria-current={attentionOnly ? undefined : 'page'}>All orders</Link>
-      <Link href={`${ordersPath}?filter=attention`} aria-current={attentionOnly ? 'page' : undefined}>Needs attention</Link>
+      <Link href={filterHref()} aria-current={attentionOnly ? undefined : 'page'}>All orders</Link>
+      <Link href={filterHref('attention')} aria-current={attentionOnly ? 'page' : undefined}>Needs attention</Link>
     </nav>
+    <form className="admin-search" action={ordersPath} role="search" aria-label="Find orders">
+      {attentionOnly && <input type="hidden" name="filter" value="attention" />}
+      <label>Order reference or buyer email<input type="search" name="q" maxLength={254} defaultValue={q} /></label>
+      <button className="primary-button">Find orders</button>
+      {q && <Link href={attentionOnly ? '/admin/orders?filter=attention' : ordersPath}>Clear search</Link>}
+    </form>
     {params.notice === 'queued' && <p role="status">Payment check queued. Reload this page in about 30 seconds.</p>}
     {params.notice === 'unavailable' && <p role="status">This order was checked recently, already has a check in progress, or has closed.</p>}
-    {!orders.items.length && <p>{page > 1 ? 'No orders on this page.' : attentionOnly ? 'No orders need attention.' : 'No orders yet.'}</p>}
+    {!orders.items.length && <p>{q ? 'No orders match this search on this page.' : page > 1 ? 'No orders on this page.' : attentionOnly ? 'No orders need attention.' : 'No orders yet.'}</p>}
     {orders.items.map(order => {
       const status = orderStatus(order);
       return <article className={`catalogue-message order-record${order.payment_issue ? ' order-attention' : ''}`} key={order.id}>
@@ -84,12 +99,13 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
           {order.has_checkout && stripeConfigured && <form action="/admin/orders/check" method="post">
             <input type="hidden" name="orderId" value={order.id} />
             <input type="hidden" name="page" value={page} />
+            {q && <input type="hidden" name="q" value={q} />}
             {attentionOnly && <input type="hidden" name="filter" value="attention" />}
             <button className="primary-button" aria-label={`Check payment for ${order.photo_title}`}>Check payment</button>
           </form>}
         </div>}
       </article>;
     })}
-    <Pagination path={ordersPath} page={page} hasNext={orders.hasNext} query={attentionOnly ? { filter: 'attention' } : undefined} />
+    <Pagination path={ordersPath} page={page} hasNext={orders.hasNext} query={query} />
   </section>;
 }

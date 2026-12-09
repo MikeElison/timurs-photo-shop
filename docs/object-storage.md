@@ -60,7 +60,7 @@ The offline check validates configuration, not credentials. The online check wri
 
 Then test the real app:
 
-1. Upload a clearly labelled test image through administration. It must save as a draft; the two objects should appear under `photos/PHOTO_ID/UPLOAD_ID/` in S3, and the original should not be written into `.local-data/photos/PHOTO_ID/`.
+1. Upload a clearly labelled test image through administration. It must save as a draft; the original and watermarked previews should appear under `photos/PHOTO_ID/UPLOAD_ID/` in S3, and the original should not be written into `.local-data/photos/PHOTO_ID/`.
 2. Inspect its preview while signed in. A separate signed-out browser must not see a draft preview or the original. Inspect Block Public Access and confirm unsigned object access fails.
 3. Publish it and check the watermarked gallery/detail preview. Existing local photos should still display.
 4. With the local Stripe listener running, complete a sandbox purchase, open the local purchase email and download the original. Compare it with the uploaded file. Check account history, guest recovery, and another buyer's lack of access.

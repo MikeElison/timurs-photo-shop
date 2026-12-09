@@ -1,3 +1,4 @@
+import { testOrigin } from './test-environment.mjs';
 import { test,after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import { fulfilSession,purchaseByToken,issueDownload,downloadEntitlement } from 
 import { hashToken,newToken } from '../../lib/security';
 import { storePhoto,removePhoto } from '../../lib/photo-storage';
 import { deliverOutbox } from '../../lib/outbox';
-const base='http://127.0.0.1:3000';
+const base=testOrigin;
 after(async()=>{await db.end();});
 test('verified paid Checkout recovers a missing session binding and failed response without duplicate access', async () => {
  const photoId=randomUUID(),email=`recovery-${randomUUID()}@example.invalid`;

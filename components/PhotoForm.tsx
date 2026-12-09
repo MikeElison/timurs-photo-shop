@@ -48,7 +48,11 @@ export default function PhotoForm({ photo }: { photo?: EditablePhoto }) {
       <label>Title<input name="title" maxLength={120} defaultValue={photo?.title} required/></label>
       <label>Collection<input name="collection" maxLength={80} defaultValue={photo?.collection} required/></label>
       <label>Description<textarea name="description" maxLength={2000} defaultValue={photo?.description} required rows={3}/></label>
-      <PriceEditor key={uploadVersion} prefix={prefix} initialPrices={photo?.prices ?? prices} onBusyChange={setRatesLoading}/>
+      <label>Image description for accessibility
+      <textarea name="imageDescription" maxLength={300} defaultValue={photo?.imageDescription} rows={2} aria-describedby={'image-description-help-' + prefix}/>
+      <small id={'image-description-help-' + prefix}>Describe what the photograph shows in a sentence, for people who can’t see the image.</small>
+    </label>
+    <PriceEditor key={uploadVersion} prefix={prefix} initialPrices={photo?.prices ?? prices} onBusyChange={setRatesLoading}/>
       {photo && <label>Visibility<select name="status" value={visibility} onChange={event => setVisibility(event.target.value)}><option value="draft">Draft — hidden from gallery</option><option value="published">Published — preview visible in gallery</option></select></label>}
       <button className="primary-button" type="submit" disabled={pending || ratesLoading || !!fileError || state.conflict}>{pending ? 'Saving…' : photo ? 'Save changes' : 'Upload and save draft'}</button>
     </fieldset>

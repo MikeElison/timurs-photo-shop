@@ -23,7 +23,7 @@ Allow about 30 minutes. Use the private staging shop and tell Timurs at the star
 2. Ask Timurs to choose **Add a new photo**, select the first file, and fill in its title, collection and description.
 3. Set example GBP prices such as £12 for Personal and £45 for Commercial. Choose **Suggest EUR/USD from GBP**. Show the rate date and edit one suggested price to demonstrate that Timurs can set the final amounts himself. If the rate service is unavailable, enter the EUR and USD prices manually. Choose **Upload and save draft**.
 4. Open **Your collection**. Show the **Draft** status and watermarked preview. In the **Customer** profile, refresh the gallery. The draft is absent. If you want to show the direct boundary, copy the draft preview’s image URL into the Customer profile and confirm it asks for administrator access.
-5. Back in **Admin**, set **Visibility** to **Published** and choose **Save changes**. Refresh the **Customer** gallery, open the new photo and check its description, specifications and prices.
+5. Back in **Admin**, choose **Edit**, set **Visibility** to **Published** and choose **Save changes**. Refresh the **Customer** gallery, open the new photo and check its description, specifications and prices.
 6. Choose **Use as lead photo** on the first photo. Publish the second photo and refresh the gallery to show that the first stays in the lead slot. Point out **Clear lead photo** so Timurs knows how to return to the automatic selection.
 
 **What Timurs should see.** He can review a draft privately, choose his own prices and control which photograph opens the shop.
@@ -60,7 +60,7 @@ Allow about 30 minutes. Use the private staging shop and tell Timurs at the star
 
 1. In **Admin → Your collection**, choose **Unpublish photo** on the first photo. Verify that it says **Draft**. In **Customer**, refresh the gallery and revisit its photo page. The photo has disappeared from the shop and visitors cannot start a new checkout.
 2. In **Customer → My purchases**, find the first order and download the original again. It is still available to the buyer who already paid. Show that **Visibility → Published → Save changes** puts the photo back on sale. Pin it again if you want it to lead the gallery.
-3. Ask Timurs to do the unpublish or republish step himself. If he asks what happens when prices change, edit the demo photo’s price and reopen the old receipt to show its original amount. Record any labels or steps he found unclear. Finish by signing out of administration.
+3. Ask Timurs to do the unpublish or republish step himself. If he asks what happens when prices change, choose **Edit** and update the demo photo’s price and reopen the old receipt to show its original amount. Record any labels or steps he found unclear. Finish by signing out of administration.
 
 **What Timurs should see.** He can take a photo off sale and bring it back himself. The buyer keeps the download they already paid for.
 

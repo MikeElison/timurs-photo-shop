@@ -10,11 +10,11 @@ import { LICENCE_DRAFT_VERSION, licenceSnapshot, type LicenceKind } from './lice
 import { customerIdentity, CUSTOMER_COOKIE } from './customers';
 import { currencies, money, type Currency } from './photos';
 
-const orderFields = 'id, photo_id, email, licence, licence_terms, currency, amount, photo_title, status, stripe_session_id, created_at, checkout_verified_email';
+const orderFields = 'id, photo_id, email, licence, licence_terms, currency, amount, photo_title, status, stripe_session_id, created_at, checkout_verified_email, checkout_options_version';
 type CheckoutOrder = {
   id: string; photo_id: string; email: string; licence: LicenceKind; licence_terms: string; currency: Currency;
   amount: number; photo_title: string; status: string; stripe_session_id: string | null;
-  created_at: Date; checkout_verified_email: boolean;
+  created_at: Date; checkout_verified_email: boolean; checkout_options_version: number;
 };
 async function findAttempt(attemptId: string) {
   const result = await db.query<CheckoutOrder>(`SELECT ${orderFields} FROM orders WHERE checkout_attempt_id=$1`, [attemptId]);
@@ -77,8 +77,8 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       // A unique attempt ID lets concurrent requests converge on one order.
       // The revision check covers a price/publication change during this request.
       const result = await db.query<CheckoutOrder>(`INSERT INTO orders
-        (id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,checkout_attempt_id,checkout_verified_email)
-        SELECT $1,id,$2,title,collection,$3,$4,$5,$6,$7,$8 FROM photos WHERE id=$9 AND published AND revision=$10
+        (id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,checkout_attempt_id,checkout_verified_email,checkout_options_version)
+        SELECT $1,id,$2,title,collection,$3,$4,$5,$6,$7,$8,2 FROM photos WHERE id=$9 AND published AND revision=$10 FOR SHARE
         ON CONFLICT (checkout_attempt_id) DO NOTHING RETURNING ${orderFields}`,
         [randomUUID(), email, licence, terms, currency, amount, attemptId, verified, photoId, photo.revision]);
       order = result.rows[0] ?? await findAttempt(attemptId);
@@ -89,10 +89,10 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       return errorResponse('These checkout details changed. Review your selection, then choose Buy again to start a new checkout.', 409, true);
     }
     if (order.status === 'paid') {
-      return errorResponse('This checkout is already paid. Check your purchase email or My purchases. Choose Buy again only if you want another purchase.', 409, true);
+      return errorResponse('This checkout is already paid. Check your purchase email or My purchases. Choose Start a new checkout only if you want another purchase.', 409, true);
     }
     if (order.status === 'expired') {
-      return errorResponse('This checkout expired. Choose Buy again to start a new checkout.', 409, true);
+      return errorResponse('This checkout expired. Choose Start a new checkout to start a new checkout.', 409, true);
     }
     if (order.licence_terms !== terms) {
       return errorResponse('This checkout used earlier licence terms. Review the current draft before starting a new checkout.', 409, true);
@@ -105,22 +105,25 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       if (session.status === 'complete' || session.payment_status === 'paid') {
         return errorResponse('Stripe has received this checkout. Check your purchase email or My purchases before starting another purchase.', 409);
       }
-      if (session.status !== 'open') return errorResponse('This checkout expired. Choose Buy again to start a new checkout.', 409, true);
+      if (session.status !== 'open') return errorResponse('This checkout expired. Choose Start a new checkout to start a new checkout.', 409, true);
     } else {
       // Stripe can prune keys after 24 hours. Stop reissuing uncertain creation
       // requests before that point, even when we never received a session ID.
       if (Date.now() - order.created_at.getTime() >= 23 * 3600000) {
-        return errorResponse('This checkout can no longer be resumed. Check your purchase email before choosing Buy again.', 409, true);
+        return errorResponse('This checkout can no longer be resumed. Check your purchase email before starting a new checkout.', 409, true);
       }
       creatingOrderId = order.id;
+      // Stripe requires identical parameters on retries of old idempotency keys.
+      const currentOptions = order.checkout_options_version >= 2;
       session = await stripe.checkout.sessions.create({
+        ...(currentOptions ? { adaptive_pricing: { enabled: false } } : {}),
         mode: 'payment', allowed_payment_method_types: ['card'], customer_email: order.email,
         line_items: [{ quantity: 1, price_data: {
           currency: order.currency.toLowerCase(), unit_amount: order.amount,
           product_data: { name: `${order.photo_title} — ${order.licence} licence (TEST)` },
         } }],
         metadata: { order_id: order.id }, client_reference_id: order.id,
-        success_url: `${appOrigin()}/checkout/return`, cancel_url: `${appOrigin()}/photos/${photo.slug}`,
+        success_url: appOrigin() + '/checkout/return' + (currentOptions ? '#attempt=' + attemptId : ''), cancel_url: `${appOrigin()}/photos/${photo.slug}`,
       }, { idempotencyKey: `checkout:${order.id}` });
     }
     if (session.livemode || !session.url) throw new Error('Invalid test Checkout response.');

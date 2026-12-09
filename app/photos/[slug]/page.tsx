@@ -1,3 +1,4 @@
+import { previewSrcSet } from '../../../lib/responsive-previews';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -35,8 +36,8 @@ export default async function PhotoPage({ params }: PhotoPageProps) {
       </div>
       <figure className="photo-detail-figure">
         <div className="photo-detail-image">
-          <img width={photo.width} height={photo.height} src={photo.preview} fetchPriority="high"
-            alt={`${photo.sample ? 'Sample illustration' : 'Watermarked photograph'}: ${photo.title}`} />
+          <img width={photo.width} height={photo.height} src={photo.preview} srcSet={previewSrcSet(photo)} sizes="(max-width: 760px) 90vw, 54vw" fetchPriority="high"
+            alt={photo.imageDescription ?? photo.description} />
         </div>
         <figcaption>{photo.sample ? 'Watermarked sample artwork' : 'Watermarked preview'}</figcaption>
       </figure>

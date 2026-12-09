@@ -4,7 +4,7 @@ const config: NextConfig = {
   logging: {
     incomingRequests: {
       // Older outbox emails and active download URLs may still carry tokens.
-      ignore: [/^\/(?:admin\/sign-in|purchases\/access)\?/, /^\/downloads\//],
+      ignore: [/^\/(?:admin\/sign-in|purchases\/access)\?/, /^\/downloads\//, /^\/admin\/orders\?/],
     },
   },
   experimental: {

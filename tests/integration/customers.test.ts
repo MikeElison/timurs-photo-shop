@@ -1,3 +1,4 @@
+import { testOrigin } from './test-environment.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +9,7 @@ import { db } from '../../lib/db';
 import { CUSTOMER_COOKIE, customerIdentity, customerPurchases, customerDownload, requestCustomerAccess, redeemCustomerAccess } from '../../lib/customers';
 import { hashToken, newToken } from '../../lib/security';
 import { storePhoto, removePhoto } from '../../lib/photo-storage';
-const base = 'http://127.0.0.1:3000';
+const base = testOrigin;
 after(async () => { await db.end(); });
 
 async function post(route: string, fields: Record<string, string>, cookie = '', origin = base) {

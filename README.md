@@ -56,7 +56,7 @@ A labelled test illustration has been left as a draft on this Mac. It is not pho
 
 - PostgreSQL holds photo metadata, prices, and publication state.
 - `.local-data/photos/<id>/original` contains the exact uploaded original, outside `public/`.
-- The generated preview is a JPEG with a maximum dimension of 1600 pixels, embedded repeating watermark, and no original EXIF metadata. The resized preview must retain at least 180 pixels on its shortest side and 360 on its longest, so its watermark stays readable. Previews have a dedicated HTTP handler; originals require a paid-order entitlement and an expiring download token.
+- The generated preview is a JPEG with a maximum dimension of 1600 pixels, embedded repeating watermark, and no original EXIF metadata. New uploads also produce smaller watermarked variants for narrow screens. Existing uploads keep serving their saved preview. The resized preview must retain at least 180 pixels on its shortest side and 360 on its longest, so its watermark stays readable. Previews have a dedicated HTTP handler; originals require a paid-order entitlement and an expiring download token.
 - `.local-data/`, `.env.local`, dependencies, and generated build files are ignored by Git. **Your GitHub push does not back up uploaded photos or the local database.** Retain your source photos separately. A managed storage/database backup plan comes before launch.
 - Administration works only after an allowlisted administrator signs in, in development with `LOCAL_CATALOG=1` and the configured loopback origin. Mutations require a matching Origin. See the sign-in guide above. Every mutation and draft preview rechecks the session; signed-out visitors cannot manage the catalogue.
 - Local filesystem storage remains the default. Set up private S3-compatible storage using the guide above for new uploads. Existing local originals must be migrated and verified before deployment; do not deploy this local database/filesystem setup.
@@ -74,7 +74,11 @@ npm run typecheck
 
 The tests cover exact price parsing, missing currency prices, field lengths, file identifiers, rejected image formats/dimensions, watermarking, preview resizing, metadata removal, original preservation, duplicate-ID safety, failed-write cleanup, readable watermark dimensions, and the exact 20 MiB file-size boundary.
 
-With the local database and development server running, also run:
+The integration and upload checks each start their own temporary PostgreSQL database and development server, then clean up. Keep PostgreSQL command-line tools on your PATH. The checks use simulated services and their own settings.
+
+GitHub Actions runs the verification on pushes and pull requests. Open **Actions → Shop checks** in the repository and select a run to see each command's result. The workflow checks the code independently of Render deployment and uses no shop credentials. [Workflow](.github/workflows/checks.yml)
+
+To check upload limits on their own, run:
 
 ```sh
 npm run test:uploads:http
@@ -110,8 +114,8 @@ The application needs the database at request time; builds do not require it. No
 ## Local review — 3 December 2026
 
 The gallery now pages through 24 uploaded photos at a time, with labelled sample
-illustrations on the last page. Administration shows ten editable photos per
-page; customer history and administrator orders show 20 orders per page; the
+illustrations on the last page. Administration lists ten photos per page and
+opens their editors individually. Customer history and administrator orders show 20 orders per page. The
 private test outbox shows 25 messages per page. Previous/Next links keep older
 items accessible. Migration 004 adds indexes for these ordered queries. Run
 `npm run db:start` after pulling the changes to apply it without losing data.
@@ -134,9 +138,8 @@ recovery instead of a photo-not-found message. Checkout selection controls stay
 fixed while opening Stripe, and its browser request has a timeout. Unexpected
 page errors have a retry screen. Email countdown timers stop after reaching zero.
 
-Integration files run serially because they share this project's local database
-and outbox. Their temporary rows/files are cleaned up; the tests do not charge
-cards. The HTTP smoke check locates each labelled test upload on its actual
+Integration files run serially inside one disposable database and outbox. The
+runner removes them after the suite. The manual HTTP smoke check locates each labelled test upload on its actual
 gallery page, including when that page is no longer the first one.
 
 This review covers the local prototype. External Stripe Checkout/webhook testing

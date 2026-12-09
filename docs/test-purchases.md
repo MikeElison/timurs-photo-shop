@@ -100,9 +100,9 @@ Use **Unpublish photo** for everyday withdrawal. It returns the photo to draft, 
 
 ### Reset uploaded test photos
 
-Use this only to reset a test catalogue. On your Mac, run `npm run db:start`, then `npm run photos:reset:test -- --local` to see the local counts. In the Render staging web service's Shell, use `npm run photos:reset:test -- --staging` to see the staging counts. Add `--apply` to permanently remove the selected catalogue's original and preview files and retire their past downloads. Existing orders and receipts remain available. The commands use the corresponding environment and apply to both published photos and drafts. The Render service needs migrations 012 and 013 and the code for the reset command.
+Use this only to reset a test catalogue. On your Mac, run `npm run db:start`, then `npm run photos:reset:test -- --local` to see the local counts. In the Render staging web service's Shell, use `npm run photos:reset:test -- --staging` to see the staging counts. Add `--apply` to permanently remove the selected catalogue's original and preview files and retire their past downloads. Existing orders and receipts remain available. The commands use the corresponding environment and apply to both published photos and drafts. Run the current database migrations before using the command. The reset stops if any target photo has unresolved test checkouts. If file removal is interrupted, rerun with **--resume** in place of **--apply** so newly uploaded photos are excluded.
 
-The S3 reset checks whether bucket versioning was enabled. It requires `s3:GetBucketVersioning` on the configured bucket, plus scoped version listing and deletion permissions if the bucket is versioned. On storage errors, investigate the failed files and rerun the same command to finish. Complete the reset before uploading replacements.
+The S3 reset checks whether bucket versioning was enabled. It requires `s3:GetBucketVersioning` on the configured bucket, plus scoped version listing and deletion permissions if the bucket is versioned. On storage errors, investigate the failed files and use `--resume` to finish removing already retired files.
 
 Also check these Stripe scenarios:
 
@@ -145,7 +145,7 @@ Timurs owns his Stripe account and invites Michael's existing Stripe login to it
 
 ## Verification
 
-Keep the database and development server running, then run:
+With PostgreSQL tools installed and on your PATH, run:
 
 ```sh
 npm test
@@ -155,7 +155,7 @@ npm run build
 npm run typecheck
 ```
 
-Integration tests use disposable database rows, synthetic Stripe sessions, generated images, and a test admin session, then clean them up. They test the actual sign-in cookie/logout and download HTTP handlers. `tests/integration/stripe-http.test.ts` additionally exercises the Checkout and webhook request handlers using the real Stripe SDK with an isolated fake HTTP transport: all six price combinations, server-authoritative amounts, snapshots, idempotency keys, invalid input, draft exclusion, API failures, raw signatures, stale/tampered/live/oversized events, retrieved payment facts, and concurrent fulfilment. This makes no requests to Stripe and does **not** prove that an actual Stripe Checkout payment/webhook works. Run the full journey above after configuring a real Stripe test account.
+Integration tests start a throwaway database and web server with synthetic Stripe sessions, generated images and a test admin session, then clean up. The normal catalogue and its lead photo are outside the test environment. They test the actual sign-in cookie/logout and download HTTP handlers. `tests/integration/stripe-http.test.ts` additionally exercises the Checkout and webhook request handlers using the real Stripe SDK with an isolated fake HTTP transport: all six price combinations, server-authoritative amounts, snapshots, idempotency keys, invalid input, draft exclusion, API failures, raw signatures, stale/tampered/live/oversized events, retrieved payment facts, and concurrent fulfilment. This makes no requests to Stripe and does **not** prove that an actual Stripe Checkout payment/webhook works. Run the full journey above after configuring a real Stripe test account.
 
 ### Sandbox verification — 6 December 2026
 

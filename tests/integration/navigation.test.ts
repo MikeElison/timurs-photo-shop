@@ -1,9 +1,10 @@
+import { testOrigin } from './test-environment.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../lib/db';
 import { hashToken, newToken } from '../../lib/security';
-const base='http://127.0.0.1:3000';
+const base=testOrigin;
 after(async()=>{await db.end();});
 
 test('navigation reflects verified customer state and customer/admin logout revoke only their own sessions',async()=>{

@@ -1,3 +1,4 @@
+import { testOrigin } from './test-environment.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { LICENCE_DRAFT_VERSION, licenceSnapshot } from '../../lib/licences';
 import { checkDuePayments, queuePaymentCheck } from '../../lib/payment-recovery';
 import { downloadEntitlement, fulfilSession, issueDownload } from '../../lib/orders';
 
-const base = 'http://127.0.0.1:3000', secret = 'whsec_synthetic_not_a_real_secret';
+const base = testOrigin, secret = 'whsec_synthetic_not_a_real_secret';
 const previous = { NODE_ENV: process.env.NODE_ENV, LOCAL_CATALOG: process.env.LOCAL_CATALOG, APP_URL: process.env.APP_URL };
 before(() => { Object.assign(process.env, { NODE_ENV: 'development', LOCAL_CATALOG: '1', APP_URL: base }); });
 after(async () => {
@@ -39,7 +40,7 @@ async function cleanup(id: string, email: string) {
 function checkoutRequest(id: string, email: string, fields: Record<string, string> = {}, origin = base) {
   const currency = fields.currency ?? 'GBP', licence = fields.licence ?? 'personal';
   const expectedAmount = prices[currency as keyof typeof prices]?.[licence as 'personal' | 'commercial'] ?? 1729;
-  return new Request(`${base}/api/checkout`, { method: 'POST', headers: { host: '127.0.0.1:3000', origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
+  return new Request(`${base}/api/checkout`, { method: 'POST', headers: { host: new URL(base).host, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
     photoId: id, email, currency, licence, attemptId: randomUUID(), expectedAmount: String(expectedAmount), licenceVersion: LICENCE_DRAFT_VERSION, ...fields,
   }) });
 }
@@ -180,9 +181,10 @@ test('Checkout SDK request uses all six catalogue prices, snapshots purchase det
       assert.equal(fields.get('allowed_payment_method_types[0]'), 'card');
       assert.equal(fields.get('customer_email'), email);
       assert.equal(fields.get('client_reference_id'), orderId);
-      assert.equal(fields.get('success_url'), `${base}/checkout/return`);
-      assert.equal(headers.get('idempotency-key'), `checkout:${orderId}`);
+      assert.equal(fields.get('adaptive_pricing[enabled]'), 'false');
+      assert.equal(headers.get('idempotency-key'), 'checkout:' + orderId);
       const order = (await db.query('SELECT * FROM orders WHERE id=$1', [orderId])).rows[0];
+      assert.equal(fields.get('success_url'), base + '/checkout/return#attempt=' + order.checkout_attempt_id);
       assert.equal(order.amount, prices[currency][licence]);
       assert.equal(order.currency, currency);
       assert.equal(order.photo_collection, 'Tests');

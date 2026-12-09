@@ -1,3 +1,4 @@
+import { previewFilename, previewSizes, type PreviewSize, type PreviewVariants } from './responsive-previews';
 import { randomUUID } from 'node:crypto';
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
@@ -42,25 +43,36 @@ export function objectClient() {
 }
 export class ObjectPhotoStore {
   constructor(private client = objectClient()) {}
-  async put(location: Extract<StorageLocation, { backend: 's3' }>, original: Buffer, preview: Buffer) {
-    // Every upload owns a unique prefix, so failed-write cleanup cannot remove
-    // a previous original, even if the database later rejects a duplicate ID.
-    await this.client.send(new PutObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/original`, Body: original, ContentType: originalType(original), CacheControl: 'private, no-store', IfNoneMatch: '*' }));
+  async put(location: Extract<StorageLocation, { backend: 's3' }>, original: Buffer, preview: Buffer, variants: PreviewVariants = {}) {
+    // Every upload owns a unique prefix and cleans up only its completed writes.
+    const written: string[] = [];
+    const put = async (name: string, bytes: Buffer, type: string) => {
+      const key = location.prefix + '/' + name;
+      await this.client.send(new PutObjectCommand({ Bucket: location.bucket, Key: key, Body: bytes,
+        ContentType: type, CacheControl: 'private, no-store', IfNoneMatch: '*' }));
+      written.push(key);
+    };
     try {
-      await this.client.send(new PutObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/preview.jpg`, Body: preview, ContentType: 'image/jpeg', CacheControl: 'private, no-store', IfNoneMatch: '*' }));
+      await put('original', original, originalType(original));
+      await put(previewFilename(), preview, 'image/jpeg');
+      for (const size of previewSizes) {
+        const bytes = variants[size];
+        if (bytes) await put(previewFilename(size), bytes, 'image/jpeg');
+      }
     } catch (error) {
-      await this.client.send(new DeleteObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/original` })).catch(() => {});
+      await Promise.allSettled(written.map(Key => this.client.send(new DeleteObjectCommand({ Bucket: location.bucket, Key }))));
       throw error;
     }
   }
-  async remove(location: Extract<StorageLocation, { backend: 's3' }>) {
-    await Promise.all(['original', 'preview.jpg'].map(name => this.client.send(new DeleteObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/${name}` }))));
+  async remove(location: Extract<StorageLocation, { backend: 's3' }>, sizes: readonly PreviewSize[] = []) {
+    const names = ['original', previewFilename(), ...sizes.map(previewFilename)];
+    await Promise.all(names.map(name => this.client.send(new DeleteObjectCommand({ Bucket: location.bucket, Key: location.prefix + '/' + name }))));
   }
   async head(location: Extract<StorageLocation, { backend: 's3' }>) {
     await this.client.send(new HeadObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/original` }));
   }
-  async preview(location: Extract<StorageLocation, { backend: 's3' }>) {
-    const result = await this.client.send(new GetObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/preview.jpg` }));
+  async preview(location: Extract<StorageLocation, { backend: 's3' }>, size?: PreviewSize) {
+    const result = await this.client.send(new GetObjectCommand({ Bucket: location.bucket, Key: location.prefix + '/' + previewFilename(size) }));
     if (!result.Body) throw new Error('Preview unavailable.');
     return Buffer.from(await result.Body.transformToByteArray());
   }

@@ -3,6 +3,7 @@ export type Prices = Record<Currency, { personal: number; commercial: number }>;
 export type Photo = {
   slug: string; title: string; collection: string; description: string; preview: string; sample: boolean;
   width: number; height: number; originalDimensions?: { width: number; height: number }; prices: Prices;
+  imageDescription?: string; responsivePreview?: boolean;
   originalFormat?: 'jpeg' | 'png'; originalBytes?: number; originalColourProfile?: string;
 };
 

@@ -1,3 +1,4 @@
+import './test-environment.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -14,13 +15,13 @@ after(async () => { await db.end(); });
 test('private S3 transport preserves originals, isolates failed writes and streams only paid downloads; local photos coexist', async () => {
   const saved = { ...process.env };
   const objects = new Map<string, { bytes: Buffer; type: string }>();
-  let failPreview = false;
+  let failPreview: string | undefined;
   const server = http.createServer(async (request, response) => {
     if (!request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) { response.writeHead(403).end(); return; }
     const key = new URL(request.url!, 'http://localhost').pathname;
     if (request.method === 'PUT') {
       if (objects.has(key) && request.headers['if-none-match'] === '*') { response.writeHead(412).end('<Error><Code>PreconditionFailed</Code></Error>'); return; }
-      if (failPreview && key.endsWith('/preview.jpg')) { response.writeHead(403).end('<Error><Code>AccessDenied</Code></Error>'); return; }
+      if (failPreview && key.endsWith(failPreview)) { response.writeHead(403).end('<Error><Code>AccessDenied</Code></Error>'); return; }
       const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
       objects.set(key, { bytes: Buffer.concat(chunks), type: String(request.headers['content-type']) }); response.writeHead(200, { ETag: '"test"' }).end(); return;
     }
@@ -39,17 +40,19 @@ test('private S3 transport preserves originals, isolates failed writes and strea
   try {
     assert.equal(location.backend, 's3'); assert.notDeepEqual(location, second);
     assert.throws(() => storageLocation(id, { backend: 's3', bucket: 'private-test-bucket', prefix: '../original' }));
-    await storePhoto(id, original, preview, location);
+    const small = Buffer.from('small watermarked preview');
+    await storePhoto(id, original, preview, location, { 480: small });
+    assert.deepEqual(await readPreview(id, location, 480), small);
     const before = new Map(objects);
     await assert.rejects(storePhoto(id, Buffer.from('replacement'), preview, location));
     assert.deepEqual(objects, before, 'A rejected original write must never delete an existing original');
     assert.deepEqual(await readPreview(id, location), preview);
     await assertOriginal(id, location);
     assert.equal((await fetch(`${process.env.S3_ENDPOINT}/private-test-bucket/${location.backend === 's3' ? location.prefix : ''}/original`)).status, 403);
-    failPreview = true;
-    await assert.rejects(storePhoto(id, original, preview, second));
+    failPreview = '/preview-480.jpg';
+    await assert.rejects(storePhoto(id, original, preview, second, { 480: small }));
     assert.deepEqual(objects, before, 'Only this failed upload may be cleaned up');
-    failPreview = false;
+    failPreview = undefined;
     await storePhoto(localId, original, preview);
     assert.deepEqual(await readFile(`.local-data/photos/${localId}/original`), original);
     assert.deepEqual(Buffer.from(await new Response((await readOriginal(localId)).body).arrayBuffer()), original);
@@ -69,7 +72,7 @@ test('private S3 transport preserves originals, isolates failed writes and strea
     assert.equal((await download(new Request('http://localhost/downloads/test'), { params: Promise.resolve({ token: downloadToken }) })).status,404);
   } finally {
     await db.query('DELETE FROM orders WHERE id=$1', [orderId]); await db.query('DELETE FROM photos WHERE id=$1', [id]);
-    await removePhoto(id, location); await removePhoto(localId);
+    await removePhoto(id, location, [480]); await removePhoto(localId);
     objectClient().destroy();
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);

@@ -2,15 +2,10 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { currencies, money, type Currency, type Prices } from '../lib/photos';
-import { isPhotoId, isSalePrice } from '../lib/catalog-validation';
+import { isSalePrice } from '../lib/catalog-validation';
 import { LICENCE_DRAFT_VERSION, licenceNames, licenceSnapshot, type LicenceKind } from '../lib/licences';
 
-type Attempt = { id: string; selection: string };
-
-function storedAttempt(storage: Storage, key: string): Attempt | undefined {
-  const saved = JSON.parse(storage.getItem(key) ?? 'null');
-  return saved && typeof saved.id === 'string' && isPhotoId(saved.id) ? saved : undefined;
-}
+import { readCheckoutAttempts, selectCheckoutAttempt, type CheckoutAttempts } from '../lib/checkout-attempts';
 
 export default function LicencePicker({ prices, sample = true, photoId, checkoutEnabled = false, verifiedEmail }: {
   prices: Prices; sample?: boolean; photoId?: string; checkoutEnabled?: boolean; verifiedEmail?: string;
@@ -21,7 +16,8 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
-  const attempt = useRef<Attempt>(undefined);
+  const attempts = useRef<CheckoutAttempts>({});
+  const [restart, setRestart] = useState<{ selection: string; id: string }>();
   const inFlight = useRef(false);
   const amount = prices[currency][licence];
   const available = isSalePrice(amount, currency);
@@ -35,11 +31,12 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
     return () => window.removeEventListener('pageshow', restore);
   }, []);
 
-  async function checkout() {
+  async function checkout(startAgain = false) {
     if (!photoId || !available || !accepted || inFlight.current) return;
     inFlight.current = true;
     setPending(true);
     setMessage('');
+    setRestart(undefined);
     const storageKey = `timurs-checkout:${photoId}`;
     let navigating = false;
     try {
@@ -53,18 +50,25 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
         if (shareAcrossTabs) return navigator.locks.request(storageKey, () => operation(localStorage));
         return operation(sessionStorage);
       }
-      if (attempt.current?.selection !== fingerprint) {
-        const newAttempt = { id: crypto.randomUUID(), selection: fingerprint };
-        try {
-          attempt.current = await withStorage(storage => {
-            const saved = storedAttempt(storage, storageKey);
-            if (saved?.selection === fingerprint) return saved;
-            storage.setItem(storageKey, JSON.stringify(newAttempt));
-            return newAttempt;
-          });
-        } catch { attempt.current = newAttempt; }
+      const now = Date.now();
+      const replaceId = startAgain && restart?.selection === fingerprint ? restart.id : undefined;
+      const choose = (saved: CheckoutAttempts) => selectCheckoutAttempt(saved, fingerprint, now, () => crypto.randomUUID(), replaceId);
+      const memory = readCheckoutAttempts(JSON.stringify(attempts.current), now);
+      let attemptId: string;
+      try {
+        attemptId = await withStorage(storage => {
+          const saved = { ...memory, ...readCheckoutAttempts(storage.getItem(storageKey), now) };
+          const choice = choose(saved);
+          attempts.current = choice.attempts;
+          try { storage.setItem(storageKey, JSON.stringify(choice.attempts)); }
+          catch { /* Keep the same attempt in memory if persistence is unavailable. */ }
+          return choice.id;
+        });
+      } catch {
+        const choice = choose(memory);
+        attempts.current = choice.attempts;
+        attemptId = choice.id;
       }
-      const attemptId = attempt.current.id;
       const form = new URLSearchParams({
         photoId, currency, licence, attemptId, expectedAmount: String(amount), licenceVersion: LICENCE_DRAFT_VERSION,
         useVerifiedEmail: verifiedEmail ? '1' : '0',
@@ -72,14 +76,7 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
       if (!verifiedEmail) form.set('email', email);
       const response = await fetch('/api/checkout', { method: 'POST', body: form, signal: AbortSignal.timeout(45000) });
       const result = await response.json();
-      if (result.startNewAttempt) {
-        attempt.current = undefined;
-        try {
-          await withStorage(storage => {
-            if (storedAttempt(storage, storageKey)?.id === attemptId) storage.removeItem(storageKey);
-          });
-        } catch { /* Storage may be unavailable. */ }
-      }
+      if (result.startNewAttempt) setRestart({ selection: fingerprint, id: attemptId });
       if (!response.ok || !result.url) throw new Error(result.error ?? 'Test checkout is unavailable.');
       window.location.assign(result.url);
       navigating = true;
@@ -92,14 +89,14 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
 
   return <section className="purchase" aria-label="Licence and price">
     <label className="currency">Currency
-      <select disabled={pending} value={currency} onChange={event => setCurrency(event.target.value as Currency)}>
+      <select disabled={pending} value={currency} onChange={event => { setCurrency(event.target.value as Currency); setRestart(undefined); setMessage(''); }}>
         {currencies.map(code => <option key={code}>{code}</option>)}
       </select>
     </label>
     <fieldset>
       <legend>Choose a {sample ? 'sample ' : ''}licence</legend>
       {(['personal', 'commercial'] as const).map(kind => <label className={`licence ${licence === kind ? 'selected' : ''}`} key={kind}>
-        <input type="radio" disabled={pending} name="licence" value={kind} checked={licence === kind} onChange={() => { setLicence(kind); setAccepted(false); }}/>
+        <input type="radio" disabled={pending} name="licence" value={kind} checked={licence === kind} onChange={() => { setLicence(kind); setAccepted(false); setRestart(undefined); setMessage(''); }}/>
         <span><strong>{licenceNames[kind]}</strong><small>{kind === 'personal' ? 'Private use' : 'Business use'}</small></span>
         <b>{money(prices[currency][kind], currency)}</b>
       </label>)}
@@ -109,17 +106,17 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
       <p className="licence-terms">{licenceSnapshot(licence)}</p>
     </details>}
     <p className="total" aria-live="polite">{sample ? 'Sample price' : 'Licence price'} <strong>{money(amount, currency)}</strong></p>
-    {!sample && checkoutEnabled && available ? <form onSubmit={event => { event.preventDefault(); void checkout(); }}>
+    {!sample && checkoutEnabled && available ? <form onSubmit={event => { event.preventDefault(); void checkout(!!restart); }}>
       {verifiedEmail ? <p>Receipt and download for <strong>{verifiedEmail}</strong>.</p> :
         <label className="purchase-email">Email for receipt and download
-          <input type="email" disabled={pending} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254}/>
+          <input type="email" disabled={pending} autoComplete="email" value={email} onChange={event => { setEmail(event.target.value); setRestart(undefined); setMessage(''); }} required maxLength={254}/>
           <span>Guest checkout is available.</span>
         </label>}
       <label className="licence-acceptance">
         <input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} required disabled={pending} />
         <span>I accept the {licenceNames[licence]} licence draft for this test order.</span>
       </label>
-      <button className="primary-button" disabled={pending}>{pending ? 'Opening Stripe test checkout…' : 'Buy licence'}</button>
+      <button className="primary-button" disabled={pending}>{pending ? 'Opening Stripe test checkout…' : restart ? 'Start a new checkout' : 'Buy licence'}</button>
       <p className="checkout-note">Stripe test mode · No real payment · Demo licence terms</p>
     </form> : <p className="checkout-note">{sample ? 'Sample artwork cannot be purchased.' : !checkoutEnabled ? 'Test checkout is unavailable.' : 'This price is unavailable. Choose another currency or licence, or contact the seller.'}</p>}
     {!sample && <div className="purchase-links">

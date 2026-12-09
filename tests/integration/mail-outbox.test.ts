@@ -1,3 +1,4 @@
+import { testOrigin } from './test-environment.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { MailDeliveryError, sendMail, type MailMessage } from '../../lib/mail-tr
 import { queueMail } from '../../lib/queue-mail';
 import { hashToken, newToken } from '../../lib/security';
 
-const base = 'http://127.0.0.1:3000';
+const base = testOrigin;
 after(() => db.end());
 
 test('dismissal clears only the selected warning and retains the failed message', async () => {

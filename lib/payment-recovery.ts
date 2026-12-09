@@ -5,6 +5,7 @@ import { db } from './db';
 import { checkoutMatchesOrder, fulfilSession, type PaymentOrder } from './orders';
 
 export const paymentIssues = {
+  photo_retired: 'Payment was confirmed after this test photo was permanently retired. The receipt was queued without a download link. Review the order in Stripe.',
   missing_session: 'No Stripe checkout was saved. If the buyer reports a charge, look up the order reference in Stripe.',
   stripe_unavailable: 'The Stripe check failed. The shop will retry automatically.',
   session_unavailable: 'Stripe could not find this checkout. Check that the worker uses the same sandbox as the shop, then check again.',

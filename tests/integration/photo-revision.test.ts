@@ -1,3 +1,4 @@
+import { testOrigin } from './test-environment.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +9,7 @@ import { hashToken, newToken } from '../../lib/security';
 import { prices } from '../../lib/photos';
 
 const { encodeReply } = createRequire(import.meta.url)('next/dist/compiled/react-server-dom-turbopack/client.node');
-const base = 'http://127.0.0.1:3000';
+const base = testOrigin;
 after(() => db.end());
 
 test('an older photo editor cannot overwrite a newer publication and price', async () => {
@@ -19,7 +20,7 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
     await db.query("INSERT INTO admin_sessions(token_hash,email,expires_at) VALUES($1,$2,now()+interval '5 minutes')", [hashToken(token), email]);
     await db.query(`INSERT INTO photos(id,title,collection,description,width,height,prices)
       VALUES($1,'Revision fixture','Tests','Draft',360,180,$2)`, [id, prices]);
-    const page = await fetch(`${base}/admin`, {headers:{Cookie:cookie}});
+    const page = await fetch(`${base}/admin/photos/${id}`, {headers:{Cookie:cookie}});
     assert.equal(page.status, 200);
     assert.ok((await page.text()).includes('name="revision" value="1"'));
     const manifest = JSON.parse(await readFile('.next/dev/server/server-reference-manifest.json', 'utf8'));
@@ -29,7 +30,7 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
       const form = new FormData();
       for (const [name,value] of Object.entries({id,revision:String(revision),title:'Revision fixture',collection:'Tests',description,status})) form.set(name,value);
       for (const currency of ['GBP','EUR','USD']) for (const licence of ['personal','commercial']) form.set(`${currency}-${licence}`, amount);
-      const response = await fetch(`${base}/admin`, {
+      const response = await fetch(`${base}/admin/photos/${id}`, {
         method:'POST',headers:{Origin:base,Cookie:cookie,'Next-Action':action!},body:await encodeReply([{message:''},form]),
       });
       assert.equal(response.status,200);

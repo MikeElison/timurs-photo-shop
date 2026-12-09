@@ -7,7 +7,7 @@ const privateHeaders = {
   'Referrer-Policy': 'strict-origin',
   'X-Robots-Tag': 'noindex, nofollow',
 };
-const testFeaturePath = /^\/(?:admin|auth|account|purchases|downloads|api\/checkout|api\/stripe\/webhook)(?:\/|$)/;
+const testFeaturePath = /^\/(?:admin|auth|account|purchases|downloads|checkout|api\/checkout|api\/stripe\/webhook)(?:\/|$)/;
 
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
