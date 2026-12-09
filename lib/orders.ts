@@ -36,7 +36,7 @@ export async function fulfilSession(session: PaymentSession) {
       // even if the creating request failed before it saved the session ID.
       const paid = await client.query(`UPDATE orders SET status='paid', stripe_session_id=$3, paid_at=now(),
         access_hash=$2, access_expires_at=CASE WHEN $2::text IS NOT NULL THEN now()+interval '30 days' END, payment_check_after=NULL,
-        payment_check_token=NULL, payment_issue=$4 WHERE id=$1 RETURNING paid_at`, [order.id, token ? hashToken(token) : null, session.id, retired ? 'photo_retired' : null]);
+        payment_check_token=NULL, payment_candidate_session_id=NULL, payment_issue=$4 WHERE id=$1 RETURNING paid_at`, [order.id, token ? hashToken(token) : null, session.id, retired ? 'photo_retired' : null]);
       await queueMail(client, {
         dedupeKey: `purchase:${order.id}`, recipient: order.email,
         subject: retired ? 'Your test purchase receipt · original unavailable' : 'Your Timurs Photography test purchase and receipt',

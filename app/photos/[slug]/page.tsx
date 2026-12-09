@@ -36,7 +36,7 @@ export default async function PhotoPage({ params }: PhotoPageProps) {
       </div>
       <figure className="photo-detail-figure">
         <div className="photo-detail-image">
-          <img width={photo.width} height={photo.height} src={photo.preview} srcSet={previewSrcSet(photo)} sizes="(max-width: 760px) 90vw, 54vw" fetchPriority="high"
+          <img width={photo.width} height={photo.height} src={photo.preview} srcSet={previewSrcSet(photo)} sizes="(max-width: 760px) 88vw, (max-width: 1440px) 51vw, 735px" fetchPriority="high"
             alt={photo.imageDescription ?? photo.description} />
         </div>
         <figcaption>{photo.sample ? 'Watermarked sample artwork' : 'Watermarked preview'}</figcaption>

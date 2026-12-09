@@ -2,11 +2,13 @@ import './test-environment.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as wait } from 'node:timers/promises';
 import { db } from '../../lib/db';
-import { storePhoto, removePhoto, readPreview, readOriginal, assertOriginal } from '../../lib/photo-storage';
-import { uploadStorage, objectClient, storageLocation } from '../../lib/object-storage';
+import { storePhoto, removePhoto, readPreview, readOriginal, assertOriginal, assertPhotoAssets } from '../../lib/photo-storage';
+import { uploadStorage, objectClient, storageLocation, ObjectPhotoStore, storageFailureKind } from '../../lib/object-storage';
 import { issueDownload } from '../../lib/orders';
 import { newToken, hashToken } from '../../lib/security';
 import { GET as download } from '../../app/downloads/[token]/route';
@@ -48,6 +50,8 @@ test('private S3 transport preserves originals, isolates failed writes and strea
     assert.deepEqual(objects, before, 'A rejected original write must never delete an existing original');
     assert.deepEqual(await readPreview(id, location), preview);
     await assertOriginal(id, location);
+    await assertPhotoAssets(id, location, [480]);
+    await assert.rejects(assertPhotoAssets(id, location, [480, 960]), error => storageFailureKind(error) === 'missing');
     assert.equal((await fetch(`${process.env.S3_ENDPOINT}/private-test-bucket/${location.backend === 's3' ? location.prefix : ''}/original`)).status, 403);
     failPreview = '/preview-480.jpg';
     await assert.rejects(storePhoto(id, original, preview, second, { 480: small }));
@@ -76,6 +80,66 @@ test('private S3 transport preserves originals, isolates failed writes and strea
     objectClient().destroy();
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('S3 deadlines cap stalled headers and preview bodies, and terminate idle original streams', { timeout: 8000 }, async () => {
+  const saved = { ...process.env };
+  let stallHeaders = false;
+  let activeBody: http.ServerResponse | undefined;
+  const server = http.createServer((request, response) => {
+    if (stallHeaders) return;
+    response.writeHead(200, { 'Content-Length': '10', 'Content-Type': 'image/jpeg' });
+    if (request.method === 'HEAD') response.end();
+    else {
+      activeBody = response;
+      response.write('partial');
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  Object.assign(process.env, {
+    PHOTO_STORAGE: 's3', S3_ENDPOINT: `http://127.0.0.1:${port}`, S3_REGION: 'auto',
+    S3_BUCKET: 'private-test-bucket', S3_ACCESS_KEY_ID: 'synthetic', S3_SECRET_ACCESS_KEY: 'synthetic',
+  });
+  const client = objectClient();
+  try {
+    const location = uploadStorage(randomUUID());
+    assert.equal(location.backend, 's3');
+    await new ObjectPhotoStore(client).head(location);
+    const handler = client.config.requestHandler;
+    assert.ok(handler instanceof NodeHttpHandler);
+    assert.equal(handler.httpHandlerConfigs().throwOnRequestTimeout, true);
+    assert.ok(handler.httpHandlerConfigs().socketTimeout);
+
+    const bounded = new ObjectPhotoStore(client, 150);
+    const timedOut = (error: unknown) => storageFailureKind(error) === 'timeout';
+    stallHeaders = true;
+    await assert.rejects(bounded.head(location), timedOut);
+    stallHeaders = false;
+    await assert.rejects(bounded.preview(location), timedOut);
+
+    handler.updateHttpClientConfig('socketTimeout', 150);
+    const streamed = await new ObjectPhotoStore(client, 1500).original(location);
+    assert.equal(streamed.size, 10);
+    const reader = streamed.body.getReader();
+    const initial = await reader.read();
+    assert.equal(Buffer.from(initial.value!).toString(), 'partial');
+    await assert.rejects(reader.read(), timedOut);
+
+    // A transfer can take longer than the header deadline if data keeps arriving.
+    handler.updateHttpClientConfig('socketTimeout', 1500);
+    const healthy = await bounded.original(location);
+    const bytes = new Response(healthy.body).text();
+    await wait(200);
+    activeBody?.end('end');
+    assert.equal(await bytes, 'partialend');
+  } finally {
+    client.destroy();
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });

@@ -22,6 +22,7 @@ export function uploadStorage(id: string): StorageLocation {
   return storageLocation(id, { backend: 's3', bucket: process.env.S3_BUCKET ?? '', prefix: `photos/${id}/${randomUUID()}` });
 }
 let cached: { identity: string; client: S3Client } | undefined;
+const storageTimeoutMs = 30_000;
 export function objectClient() {
   const endpoint = process.env.S3_ENDPOINT;
   if (endpoint) {
@@ -36,20 +37,45 @@ export function objectClient() {
     region: process.env.S3_REGION, endpoint, forcePathStyle: true,
     credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY, sessionToken: process.env.S3_SESSION_TOKEN },
     requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED',
-    requestHandler: new NodeHttpHandler({ connectionTimeout: 5000, requestTimeout: 30000 }), maxAttempts: 2,
+    requestHandler: new NodeHttpHandler({
+      connectionTimeout: 5000, requestTimeout: storageTimeoutMs, throwOnRequestTimeout: true,
+      socketTimeout: storageTimeoutMs,
+    }), maxAttempts: 2,
   });
   cached = { identity, client };
   return client;
 }
 export class ObjectPhotoStore {
-  constructor(private client = objectClient()) {}
+  constructor(private client = objectClient(), private readonly deadlineMs = storageTimeoutMs) {}
+
+  private async withinDeadline<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        operation(controller.signal),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            const error = new DOMException('Storage request timed out.', 'TimeoutError');
+            reject(error);
+            controller.abort(error);
+          }, this.deadlineMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async put(location: Extract<StorageLocation, { backend: 's3' }>, original: Buffer, preview: Buffer, variants: PreviewVariants = {}) {
     // Every upload owns a unique prefix and cleans up only its completed writes.
     const written: string[] = [];
     const put = async (name: string, bytes: Buffer, type: string) => {
       const key = location.prefix + '/' + name;
-      await this.client.send(new PutObjectCommand({ Bucket: location.bucket, Key: key, Body: bytes,
-        ContentType: type, CacheControl: 'private, no-store', IfNoneMatch: '*' }));
+      await this.withinDeadline(abortSignal => this.client.send(new PutObjectCommand({
+        Bucket: location.bucket, Key: key, Body: bytes,
+        ContentType: type, CacheControl: 'private, no-store', IfNoneMatch: '*',
+      }), { abortSignal }));
       written.push(key);
     };
     try {
@@ -60,27 +86,50 @@ export class ObjectPhotoStore {
         if (bytes) await put(previewFilename(size), bytes, 'image/jpeg');
       }
     } catch (error) {
-      await Promise.allSettled(written.map(Key => this.client.send(new DeleteObjectCommand({ Bucket: location.bucket, Key }))));
+      await Promise.allSettled(written.map(key => this.delete(location.bucket, key)));
       throw error;
     }
   }
   async remove(location: Extract<StorageLocation, { backend: 's3' }>, sizes: readonly PreviewSize[] = []) {
     const names = ['original', previewFilename(), ...sizes.map(previewFilename)];
-    await Promise.all(names.map(name => this.client.send(new DeleteObjectCommand({ Bucket: location.bucket, Key: location.prefix + '/' + name }))));
+    await Promise.all(names.map(name => this.delete(location.bucket, `${location.prefix}/${name}`)));
   }
-  async head(location: Extract<StorageLocation, { backend: 's3' }>) {
-    await this.client.send(new HeadObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/original` }));
+  private delete(bucket: string, key: string) {
+    return this.withinDeadline(abortSignal => this.client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), { abortSignal }));
   }
-  async preview(location: Extract<StorageLocation, { backend: 's3' }>, size?: PreviewSize) {
-    const result = await this.client.send(new GetObjectCommand({ Bucket: location.bucket, Key: location.prefix + '/' + previewFilename(size) }));
-    if (!result.Body) throw new Error('Preview unavailable.');
-    return Buffer.from(await result.Body.transformToByteArray());
+  async head(location: Extract<StorageLocation, { backend: 's3' }>, name = 'original') {
+    const result = await this.withinDeadline(abortSignal => this.client.send(new HeadObjectCommand({
+      Bucket: location.bucket, Key: `${location.prefix}/${name}`,
+    }), { abortSignal }));
+    if (!result.ContentLength) throw new Error('Photo asset is empty.');
+  }
+  preview(location: Extract<StorageLocation, { backend: 's3' }>, size?: PreviewSize) {
+    return this.withinDeadline(async abortSignal => {
+      const result = await this.client.send(new GetObjectCommand({
+        Bucket: location.bucket, Key: `${location.prefix}/${previewFilename(size)}`,
+      }), { abortSignal });
+      if (!result.Body) throw new Error('Preview unavailable.');
+      const bytes = await result.Body.transformToByteArray();
+      return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    });
   }
   async original(location: Extract<StorageLocation, { backend: 's3' }>) {
-    const result = await this.client.send(new GetObjectCommand({ Bucket: location.bucket, Key: `${location.prefix}/original` }));
+    // Bound the request through its headers. The socket idle timeout then
+    // protects the body while allowing a download that keeps making progress.
+    const result = await this.withinDeadline(abortSignal => this.client.send(new GetObjectCommand({
+      Bucket: location.bucket, Key: `${location.prefix}/original`,
+    }), { abortSignal }));
     if (!result.Body) throw new Error('Original unavailable.');
     return { body: result.Body.transformToWebStream(), size: result.ContentLength, type: result.ContentType === 'image/png' ? 'image/png' : 'image/jpeg' };
   }
+}
+export function storageFailureKind(error: unknown) {
+  if (!error || typeof error !== 'object') return 'unavailable';
+  const { name, code, $metadata } = error as { name?: unknown; code?: unknown; $metadata?: { httpStatusCode?: number } };
+  if (name === 'TimeoutError' || name === 'AbortError' || code === 'ETIMEDOUT') return 'timeout';
+  if (name === 'NoSuchKey' || name === 'NotFound' || code === 'ENOENT' || $metadata?.httpStatusCode === 404) return 'missing';
+  if (name === 'AccessDenied' || code === 'EACCES' || $metadata?.httpStatusCode === 403) return 'denied';
+  return 'unavailable';
 }
 export function originalType(bytes: Buffer) {
   return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png' : 'image/jpeg';

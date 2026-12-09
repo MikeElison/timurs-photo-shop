@@ -12,19 +12,24 @@ export const dynamic = 'force-dynamic';
 
 function PhotoCard({ photo, featured = false, eager = false }: { photo: Photo; featured?: boolean; eager?: boolean }) {
   const href = `/photos/${photo.slug}`;
+  const portraitLead = featured && photo.height > photo.width;
+  const sizes = portraitLead
+    ? '(max-width: 760px) min(88vw, 56svh, 33.6rem), min(56vw, 56svh, 33.6rem)'
+    : featured
+      ? '(max-width: 760px) 88vw, (max-width: 1440px) 56vw, 810px'
+      : '(max-width: 540px) 88vw, (max-width: 980px) 43vw, (max-width: 1440px) 28vw, 400px';
   const Title = featured ? 'h2' : 'h3';
-  return <article className={`photo-card${featured ? ' featured-photo' : ''}`}>
-    <Link className="photo-card-image" href={href} aria-label={`View ${photo.title}`}>
-      <img src={photo.preview} srcSet={previewSrcSet(photo)}
-        sizes={featured ? '(max-width: 760px) 90vw, 58vw' : '(max-width: 540px) 90vw, (max-width: 980px) 44vw, 30vw'} width={photo.width} height={photo.height} loading={featured || eager ? 'eager' : 'lazy'}
-        fetchPriority={featured ? 'high' : undefined} decoding="async"
-        alt={`${photo.sample ? 'Sample illustration' : 'Watermarked photograph'}: ${photo.title}`} />
+  return <article className={`photo-card${featured ? ' featured-photo' : ''}${portraitLead ? ' featured-photo-portrait' : ''}`}>
+    <div className="photo-card-image">
+      <img src={photo.preview} srcSet={previewSrcSet(photo)} sizes={sizes} width={photo.width} height={photo.height}
+        loading={featured || eager ? 'eager' : 'lazy'} fetchPriority={featured ? 'high' : undefined} decoding="async"
+        alt={photo.imageDescription ?? (photo.sample ? photo.description : photo.title)} />
       <span className="photo-preview-label">{photo.sample ? 'Sample artwork' : 'Watermarked preview'}</span>
-    </Link>
+    </div>
     <div className="photo-card-caption">
       <div>
         <p className="photo-collection">{photo.collection}</p>
-        <Title><Link href={href}>{photo.title}</Link></Title>
+        <Title><Link className="photo-card-link" href={href}>{photo.title}</Link></Title>
       </div>
       <p className="photo-card-price">{photo.sample ? 'Sample price' : 'Personal licence'}<strong>{money(photo.prices.GBP.personal, 'GBP')}</strong></p>
     </div>

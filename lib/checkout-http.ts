@@ -16,6 +16,10 @@ type CheckoutOrder = {
   amount: number; photo_title: string; status: string; stripe_session_id: string | null;
   created_at: Date; checkout_verified_email: boolean; checkout_options_version: number;
 };
+type CheckoutSelection = {
+  photoId: string; email: string; currency: Currency; licence: LicenceKind;
+  amount: number; verified: boolean; terms: string;
+};
 async function findAttempt(attemptId: string) {
   const result = await db.query<CheckoutOrder>(`SELECT ${orderFields} FROM orders WHERE checkout_attempt_id=$1`, [attemptId]);
   return result.rows[0] as CheckoutOrder | undefined;
@@ -25,6 +29,26 @@ function errorResponse(error: string, status: number, startNewAttempt = false) {
 }
 function priceChanged(amount: number, currency: Currency) {
   return errorResponse(`The current price is ${money(amount, currency)}. Reload the photo page to review the price before continuing.`, 409);
+}
+
+function attemptError(order: CheckoutOrder, selection: CheckoutSelection) {
+  if (order.photo_id !== selection.photoId || order.email !== selection.email || order.currency !== selection.currency ||
+      order.licence !== selection.licence || order.amount !== selection.amount || order.checkout_verified_email !== selection.verified) {
+    return errorResponse('These checkout details changed. Review your selection, then choose Start a new checkout.', 409, true);
+  }
+  if (order.status === 'paid') {
+    return errorResponse('This checkout is already paid. Check your purchase email or My purchases. Choose Start a new checkout only if you want another purchase.', 409, true);
+  }
+  if (order.status === 'expired') {
+    return errorResponse('This checkout expired. Choose Start a new checkout to try again.', 409, true);
+  }
+  if (order.licence_terms !== selection.terms) {
+    return errorResponse('This checkout used earlier licence terms. Review the current draft before starting a new checkout.', 409, true);
+  }
+  // Stop before Stripe can prune the key, including after a lost creation response.
+  if (!order.stripe_session_id && Date.now() - order.created_at.getTime() >= 23 * 3600000) {
+    return errorResponse('This checkout can no longer be resumed. Check your purchase email before starting a new checkout.', 409, true);
+  }
 }
 
 export async function handleCheckout(request: Request, client = stripeClient) {
@@ -54,16 +78,27 @@ export async function handleCheckout(request: Request, client = stripeClient) {
   let customer;
   try { customer = await customerIdentity(token); }
   catch { return errorResponse('Could not check your sign-in. Please try again.', 503); }
-  if (form.get('useVerifiedEmail') === '1' && !customer) {
+  const expectsVerifiedEmail = form.get('useVerifiedEmail') === '1';
+  if (expectsVerifiedEmail && !customer) {
     return errorResponse('Your sign-in has expired. Sign in again or reload this page to check out as a guest.', 401);
+  }
+  if (customer && (!expectsVerifiedEmail || form.get('expectedVerifiedEmail') !== customer.email)) {
+    return errorResponse('Your sign-in changed. Reload the photo page and check the receipt email before continuing.', 409);
   }
   let email: string;
   try { email = customer?.email ?? normalizeEmail(form.get('email')); }
   catch { return errorResponse('Enter a valid purchase email.', 400); }
   const verified = !!customer;
+  const selection = { photoId, email, currency, licence, amount: expectedAmount, verified, terms };
 
   let creatingOrderId: string | undefined;
   try {
+    // Resolve known terminal attempts even if the listing or its originals are unavailable.
+    let order = await findAttempt(attemptId);
+    if (order) {
+      const error = attemptError(order, selection);
+      if (error) return error;
+    }
     const stripe = client();
     const photo = await findUploaded(photoId);
     if (!photo) return errorResponse('This photo is not available.', 404);
@@ -72,7 +107,6 @@ export async function handleCheckout(request: Request, client = stripeClient) {
     if (expectedAmount !== amount) return priceChanged(amount, currency);
     await assertOriginal(photoId, photo.storage);
 
-    let order = await findAttempt(attemptId);
     if (!order) {
       // A unique attempt ID lets concurrent requests converge on one order.
       // The revision check covers a price/publication change during this request.
@@ -83,19 +117,8 @@ export async function handleCheckout(request: Request, client = stripeClient) {
         [randomUUID(), email, licence, terms, currency, amount, attemptId, verified, photoId, photo.revision]);
       order = result.rows[0] ?? await findAttempt(attemptId);
       if (!order) return errorResponse('The listing changed. Reload the photo page and review it before continuing.', 409);
-    }
-    if (order.photo_id !== photoId || order.email !== email || order.currency !== currency ||
-        order.licence !== licence || order.amount !== amount || order.checkout_verified_email !== verified) {
-      return errorResponse('These checkout details changed. Review your selection, then choose Buy again to start a new checkout.', 409, true);
-    }
-    if (order.status === 'paid') {
-      return errorResponse('This checkout is already paid. Check your purchase email or My purchases. Choose Start a new checkout only if you want another purchase.', 409, true);
-    }
-    if (order.status === 'expired') {
-      return errorResponse('This checkout expired. Choose Start a new checkout to start a new checkout.', 409, true);
-    }
-    if (order.licence_terms !== terms) {
-      return errorResponse('This checkout used earlier licence terms. Review the current draft before starting a new checkout.', 409, true);
+      const error = attemptError(order, selection);
+      if (error) return error;
     }
 
     let session;
@@ -105,13 +128,8 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       if (session.status === 'complete' || session.payment_status === 'paid') {
         return errorResponse('Stripe has received this checkout. Check your purchase email or My purchases before starting another purchase.', 409);
       }
-      if (session.status !== 'open') return errorResponse('This checkout expired. Choose Start a new checkout to start a new checkout.', 409, true);
+      if (session.status !== 'open') return errorResponse('This checkout expired. Choose Start a new checkout to try again.', 409, true);
     } else {
-      // Stripe can prune keys after 24 hours. Stop reissuing uncertain creation
-      // requests before that point, even when we never received a session ID.
-      if (Date.now() - order.created_at.getTime() >= 23 * 3600000) {
-        return errorResponse('This checkout can no longer be resumed. Check your purchase email before starting a new checkout.', 409, true);
-      }
       creatingOrderId = order.id;
       // Stripe requires identical parameters on retries of old idempotency keys.
       const currentOptions = order.checkout_options_version >= 2;
@@ -132,6 +150,7 @@ export async function handleCheckout(request: Request, client = stripeClient) {
     if (creatingOrderId) {
       const bound = await db.query(`UPDATE orders SET stripe_session_id=$2,
         status=CASE WHEN status='checkout_failed' THEN 'pending' ELSE status END,
+        payment_candidate_session_id=NULL,
         payment_check_after=CASE WHEN stripe_session_id IS NULL THEN now()+interval '2 minutes' ELSE payment_check_after END,
         payment_check_token=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_check_token END,
         payment_checked_at=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_checked_at END,
@@ -140,6 +159,9 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       if (!bound.rowCount) throw new Error('Conflicting Checkout session.');
       if (bound.rows[0].status === 'paid') {
         return errorResponse('This checkout is already paid. Check your purchase email or My purchases.', 409, true);
+      }
+      if (bound.rows[0].status === 'expired') {
+        return errorResponse('This checkout expired. Choose Start a new checkout to try again.', 409, true);
       }
     }
     return Response.json({ url: session.url });

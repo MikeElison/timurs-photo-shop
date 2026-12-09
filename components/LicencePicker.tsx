@@ -7,6 +7,8 @@ import { LICENCE_DRAFT_VERSION, licenceNames, licenceSnapshot, type LicenceKind 
 
 import { readCheckoutAttempts, selectCheckoutAttempt, type CheckoutAttempts } from '../lib/checkout-attempts';
 
+const checkoutUnavailable = 'Checkout could not be opened. Try again to resume this attempt.';
+
 export default function LicencePicker({ prices, sample = true, photoId, checkoutEnabled = false, verifiedEmail }: {
   prices: Prices; sample?: boolean; photoId?: string; checkoutEnabled?: boolean; verifiedEmail?: string;
 }) {
@@ -73,15 +75,19 @@ export default function LicencePicker({ prices, sample = true, photoId, checkout
         photoId, currency, licence, attemptId, expectedAmount: String(amount), licenceVersion: LICENCE_DRAFT_VERSION,
         useVerifiedEmail: verifiedEmail ? '1' : '0',
       });
-      if (!verifiedEmail) form.set('email', email);
+      if (verifiedEmail) form.set('expectedVerifiedEmail', verifiedEmail);
+      else form.set('email', email);
       const response = await fetch('/api/checkout', { method: 'POST', body: form, signal: AbortSignal.timeout(45000) });
-      const result = await response.json();
-      if (result.startNewAttempt) setRestart({ selection: fingerprint, id: attemptId });
-      if (!response.ok || !result.url) throw new Error(result.error ?? 'Test checkout is unavailable.');
+      const result = await response.json().catch(() => null);
+      if (result?.startNewAttempt) setRestart({ selection: fingerprint, id: attemptId });
+      if (!response.ok || !result?.url) {
+        setMessage(typeof result?.error === 'string' ? result.error : checkoutUnavailable);
+        return;
+      }
       window.location.assign(result.url);
       navigating = true;
-    } catch (error) {
-      setMessage(error instanceof Error && !(error instanceof DOMException) ? error.message : 'Checkout did not open in time. Try again to resume this attempt.');
+    } catch {
+      setMessage(checkoutUnavailable);
     } finally {
       if (!navigating) { inFlight.current = false; setPending(false); }
     }

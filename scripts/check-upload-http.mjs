@@ -32,6 +32,7 @@ async function request(size) {
   form.set('title', 'Regression test — must never be saved');
   form.set('collection', 'Regression tests');
   form.set('description', 'Invalid request used only to verify upload limits.');
+  form.set('attemptId', randomUUID());
   form.set('photo', new Blob([new Uint8Array(size)]), 'invalid-regression-file.jpg');
   const response = await fetch(`${base}/admin/photos/new`, {
     method: 'POST', headers: { 'Next-Action': actionId, Origin: base, Cookie: cookie }, body: await encodeReply([{ message: '' }, form]),

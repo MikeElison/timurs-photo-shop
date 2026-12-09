@@ -4,6 +4,38 @@ import PDFDocument from 'pdfkit';
 const require = createRequire(import.meta.url);
 const regular = require.resolve('@expo-google-fonts/noto-sans/400Regular/NotoSans_400Regular.ttf');
 const bold = require.resolve('@expo-google-fonts/noto-sans/700Bold/NotoSans_700Bold.ttf');
+const tibetan = require.resolve('@expo-google-fonts/noto-serif-tibetan/400Regular/NotoSerifTibetan_400Regular.ttf');
+const cjk = require.resolve('@expo-google-fonts/noto-sans-jp/400Regular/NotoSansJP_400Regular.ttf');
+const arabic = require.resolve('@expo-google-fonts/noto-sans-arabic/400Regular/NotoSansArabic_400Regular.ttf');
+const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
+
+function receiptFont(segment: string) {
+  if (/\p{Script_Extensions=Tibetan}/u.test(segment)) return tibetan;
+  if (/[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}]/u.test(segment)) return cjk;
+  if (/\p{Script_Extensions=Arabic}/u.test(segment)) return arabic;
+  return regular;
+}
+
+function receiptText(doc: PDFKit.PDFDocument, value: string) {
+  const segments = Array.from(graphemes.segment(value), ({ segment }) => ({ segment, font: receiptFont(segment) }));
+  const runs: { text: string; font: string }[] = [];
+  for (const [index, { segment, font }] of segments.entries()) {
+    const previous = runs.at(-1);
+    // Keep spaces within a phrase in the same font so its shaping and direction are preserved.
+    let currentFont = font;
+    if (segment === ' ' && previous && previous.font === segments[index + 1]?.font) currentFont = previous.font;
+    if (previous?.font === currentFont) previous.text += segment;
+    else runs.push({ text: segment, font: currentFont });
+  }
+  for (const [index, run] of runs.entries()) {
+    doc.font(run.font).text(run.text, {
+      lineGap: 2,
+      continued: index < runs.length - 1,
+      // PDFKit otherwise shapes each space-delimited word independently.
+      features: run.font === arabic ? ['rlig', 'liga'] : [],
+    });
+  }
+}
 
 export type PaidReceipt = {
   id: string;
@@ -43,8 +75,9 @@ export async function makeReceiptPdf(order: PaidReceipt): Promise<Buffer> {
 
       const detail = (label: string, value: string) => {
         doc.font(bold).fontSize(9).fillColor(muted).text(label);
-        doc.font(regular).fontSize(11).fillColor(ink).text(value, { lineGap: 2 });
-        doc.moveDown(0.75);
+        doc.fontSize(11).fillColor(ink);
+        receiptText(doc, value);
+        doc.font(regular).moveDown(0.75);
       };
       detail('ORDER NUMBER', order.id);
       detail('PURCHASE DATE (UTC)', order.paid_at.toISOString().replace('T', ' ').slice(0, 19));

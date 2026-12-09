@@ -63,7 +63,22 @@ export async function readPreview(id: string, location: StorageLocation = LOCAL_
 export async function assertOriginal(id: string, location: StorageLocation = LOCAL_STORAGE) {
   storageLocation(id, location);
   if (location.backend === 's3') return new ObjectPhotoStore().head(location);
-  await stat(path.join(directory(id), 'original'));
+  await assertFile(path.join(directory(id), 'original'));
+}
+async function assertFile(file: string) {
+  const info = await stat(file);
+  if (!info.isFile() || !info.size) throw new Error('Photo asset is empty or invalid.');
+}
+export async function assertPhotoAssets(id: string, location: StorageLocation, sizes: readonly PreviewSize[]) {
+  storageLocation(id, location);
+  const names = ['original', previewFilename(), ...sizes.map(previewFilename)];
+  if (location.backend === 's3') {
+    const store = new ObjectPhotoStore();
+    await Promise.all(names.map(name => store.head(location, name)));
+  } else {
+    const folder = directory(id);
+    await Promise.all(names.map(name => assertFile(path.join(folder, name))));
+  }
 }
 export async function readOriginal(id: string, location: StorageLocation = LOCAL_STORAGE) {
   storageLocation(id, location);

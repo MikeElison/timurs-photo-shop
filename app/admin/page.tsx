@@ -3,7 +3,7 @@ import Form from 'next/form';
 import Link from 'next/link';
 import { requireAdmin } from '../../lib/admin-access';
 import { listUploaded } from '../../lib/catalog';
-import { collectionFilters } from '../../lib/admin-search';
+import { collectionFilters, collectionHref, collectionView } from '../../lib/admin-search';
 import { previewSrcSet } from '../../lib/responsive-previews';
 import CollectionSelect from '../../components/CollectionSelect';
 import Pagination from '../../components/Pagination';
@@ -25,6 +25,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const page = parsePage(params.page);
   const filters = collectionFilters(params.q, params.visibility, params.sort, params.direction);
+  const view = collectionView(params);
+  const hasFilters = Object.keys(filters).length > 0;
   let result, leadPhoto;
   try {
     const [listing, published] = await Promise.all([
@@ -35,6 +37,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     leadPhoto = published.items[0];
   }
   catch { return <section className="intro"><h1>Photo database unavailable</h1><p>{staging ? 'Check the staging database connection and migrations.' : <>Run <code>npm run db:start</code> in the project terminal, then reload this page.</>}</p></section>; }
+  const count = result.items.length;
+  let summary = 'Dates and times are shown in UK time.';
+  if (hasFilters) {
+    summary = count === 0 ? 'No photos match these filters on this page.' : `Showing ${count} matching ${count === 1 ? 'photo' : 'photos'} on this page.`;
+  } else if (count === 0) {
+    summary = page === 1 ? 'No uploads yet. Your first photo will appear here as a draft.' : 'No uploads on this page. Return to the first page to see your collection.';
+  }
   return <section className="admin">
     <Link href="/">← View gallery</Link>
     <p className="eyebrow">{staging ? 'PRIVATE STAGING' : 'LOCAL DEVELOPMENT ONLY'}</p>
@@ -68,15 +77,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <option value="">Newest first</option>
         <option value="oldest">Oldest first</option>
       </CollectionSelect>
-      {Object.keys(filters).length > 0 && <Link href="/admin">Clear filters</Link>}
+      {hasFilters && <Link href="/admin">Clear filters</Link>}
     </Form>
     <h2>Uploaded photos</h2>
-    {result.items.length > 0 && <p>Dates and times are shown in UK time.</p>}
+    <p role="status" aria-atomic="true">{summary}</p>
+    {hasFilters && count > 0 && <p>Dates and times are shown in UK time.</p>}
     {leadPhoto && !result.items.some(photo => photo.id === leadPhoto.id) && <p>
       <strong>{leadPhoto.featured ? 'Lead photo' : 'Automatic lead photo'}</strong>{' '}
-      <Link href={'/admin/photos/' + leadPhoto.id}>{leadPhoto.title}</Link>
+      <Link href={collectionHref('/admin/photos/' + leadPhoto.id, view)}>{leadPhoto.title}</Link>
     </p>}
-    {result.items.length === 0 && <p>{Object.keys(filters).length ? 'No photos match these filters on this page.' : page === 1 ? 'No uploads yet. Your first photo will appear here as a draft.' : 'No uploads on this page. Return to the first page to see your collection.'}</p>}
     {result.items.map(photo => <article className="admin-photo" key={photo.id}>
       <img src={photo.preview} srcSet={previewSrcSet(photo)} sizes="136px" width={photo.width} height={photo.height}
         loading="lazy" decoding="async" alt="" />
@@ -93,7 +102,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <div><dt>{photo.published ? 'Published' : 'Last published'}</dt><dd><PhotoTime date={photo.publishedAt} /></dd></div>
           <div><dt>Last edited</dt><dd><PhotoTime date={photo.lastEditedAt} /></dd></div>
         </dl>
-        <Link className="admin-edit-link" href={'/admin/photos/' + photo.id} aria-label={'Edit ' + photo.title}>Edit</Link>
+        <Link className="admin-edit-link" href={collectionHref('/admin/photos/' + photo.id, view)} aria-label={'Edit ' + photo.title}>Edit</Link>
         {photo.published && <>
           <p><Link href={`/photos/${photo.slug}`}>Open photo page →</Link></p>
           <div className="admin-photo-actions">

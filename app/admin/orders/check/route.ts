@@ -3,7 +3,7 @@ import { requireAdmin } from '../../../../lib/admin-access';
 import { isPhotoId } from '../../../../lib/catalog-validation';
 import { smallForm } from '../../../../lib/http-form';
 import { parsePage } from '../../../../lib/pagination';
-import { queuePaymentCheck } from '../../../../lib/payment-recovery';
+import { isStripeTestSessionId, queuePaymentCheck } from '../../../../lib/payment-recovery';
 import { appOrigin } from '../../../../lib/security';
 
 export async function POST(request: Request) {
@@ -14,8 +14,13 @@ export async function POST(request: Request) {
   catch { return new Response('Invalid payment check request.', { status: 400 }); }
   const orderId = form.get('orderId');
   if (typeof orderId !== 'string' || !isPhotoId(orderId)) return new Response('Invalid order reference.', { status: 400 });
+  const session = form.get('sessionId');
+  const candidate = typeof session === 'string' ? session.trim() : session;
+  if (candidate !== null && !isStripeTestSessionId(candidate)) {
+    return new Response('Enter a Stripe test Checkout Session ID starting with cs_test_.', { status: 400 });
+  }
 
-  const queued = await queuePaymentCheck(orderId);
+  const queued = await queuePaymentCheck(orderId, candidate);
   const url = new URL('/admin/orders', appOrigin());
   const page = parsePage(form.get('page'));
   if (page > 1) url.searchParams.set('page', String(page));

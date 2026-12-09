@@ -5,6 +5,7 @@
   --muted: #52615a;
   --rule: #cbc9bd;
   --mount: #eae5d9;
+  --input-border: #69786c;
   --serif: 'Baskervville Variable', Georgia, serif;
   --sans: 'Instrument Sans Variable', Arial, sans-serif;
 }
@@ -44,6 +45,9 @@
 .collection-gallery > h2 { margin: 0 0 1.2rem; font-size: clamp(1.75rem, 3.4vw, 2.7rem); letter-spacing: -.035em; }
 .photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.25rem clamp(1.25rem, 3vw, 2.75rem); }
 
+.photo-card { position: relative; }
+.photo-card-link::after { content: ''; position: absolute; inset: 0; }
+.photo-card-link:focus-visible::after { outline: 3px solid #a65e36; outline-offset: 4px; }
 .photo-card-image {
   display: block;
   position: relative;
@@ -52,9 +56,10 @@
   overflow: hidden;
   text-decoration: none;
 }
-.photo-card-image img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.photo-card-image img { width: 100%; height: 100%; display: block; object-fit: contain; }
 .featured-photo .photo-card-image { aspect-ratio: 3 / 2; }
-.featured-photo .photo-card-image img { object-fit: contain; }
+.featured-photo-portrait { width: min(100%, 56svh, 33.6rem); justify-self: center; }
+.featured-photo-portrait .photo-card-image { aspect-ratio: 4 / 5; }
 .photo-preview-label {
   position: absolute;
   inset: auto auto .65rem .65rem;
@@ -75,7 +80,8 @@
   letter-spacing: -.025em;
   overflow-wrap: anywhere;
 }
-.photo-card-caption h2 a, .photo-card-caption h3 a { text-decoration-color: #899388; }
+.photo-card-link { text-decoration-color: #899388; }
+.photo-card-link:is(:hover, :focus-visible) { text-decoration-color: var(--ink); }
 .photo-card-price { margin: 0; color: var(--muted); text-align: right; font-size: .74rem; white-space: nowrap; }
 .photo-card-price strong { display: block; margin-top: .22rem; color: var(--ink); font-size: .88rem; font-variant-numeric: tabular-nums; }
 
@@ -116,7 +122,7 @@
 
 .purchase { margin: 0; padding: clamp(.95rem, 2vw, 1.45rem); border: 1px solid var(--rule); background: #fcfaf5; }
 .purchase .currency { display: flex; gap: 1rem; justify-content: space-between; align-items: center; font-weight: 600; }
-.purchase select { font: inherit; min-height: 44px; background: #fcfaf5; border-color: #899388; }
+.purchase select { font: inherit; min-height: 44px; background: #fcfaf5; border-color: var(--input-border); }
 .purchase fieldset { margin: 1rem 0; padding: 0; min-width: 0; border: 0; }
 .purchase legend { margin-bottom: .55rem; padding: 0; font-size: .92rem; font-weight: 600; }
 .purchase .licence {

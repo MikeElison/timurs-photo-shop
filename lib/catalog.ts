@@ -58,6 +58,13 @@ export async function findUploaded(id: string, publishedOnly = true): Promise<Ca
   const result = await db.query<Row>(`SELECT ${photoColumns} FROM photos WHERE id = $1 AND retired_at IS NULL AND ($2::boolean = false OR published = true)`, [id, publishedOnly]);
   return result.rows[0] ? fromRow(result.rows[0]) : undefined;
 }
+type PreviewPhoto = Pick<CataloguePhoto, 'width' | 'height' | 'published' | 'storage' | 'responsivePreview'>;
+export async function findUploadedPreview(id: string): Promise<PreviewPhoto | undefined> {
+  if (!isPhotoId(id) || !catalogueEnabled()) return undefined;
+  const result = await db.query<PreviewPhoto>(`SELECT width,height,published,storage,responsive_preview AS "responsivePreview"
+    FROM photos WHERE id=$1 AND retired_at IS NULL`, [id]);
+  return result.rows[0];
+}
 // Deduplicate metadata/page reads within one render, without caching publication
 // status across requests or keeping private data in a shared page cache.
 export const findPhoto = cache(async (slug: string) => {

@@ -158,6 +158,91 @@ test('payment recovery fulfils one verified payment, closes unpaid sessions and 
   }
 });
 
+test('admin reconciles a missing session only after the Stripe worker verifies it', async () => {
+  const { id, email } = await fixture();
+  const adminToken = newToken();
+  const sessions = new Map<string, Parameters<typeof fulfilSession>[0] & Pick<Stripe.Checkout.Session, 'status'>>();
+  const stripe = stripeWithTransport(async (url, init) => {
+    assert.equal(init?.method, 'GET');
+    const session = sessions.get(new URL(String(url)).pathname.split('/').at(-1)!);
+    return session ? Response.json(session) : Response.json({ error: { type: 'invalid_request_error', code: 'resource_missing' } }, { status: 404 });
+  });
+  async function unresolved() {
+    const orderId = randomUUID();
+    await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,payment_issue,payment_check_after)
+      VALUES($1,$2,$3,'Unbound Checkout session','personal','Test terms','GBP',1729,'checkout_failed','missing_session',NULL)`, [orderId, id, email]);
+    return orderId;
+  }
+  function providerSession(orderId: string, status: Stripe.Checkout.Session.Status, paymentStatus: 'paid' | 'unpaid') {
+    const sessionId = `cs_test_${randomUUID()}`;
+    const session = { id: sessionId, livemode: false, mode: 'payment' as const, status, payment_status: paymentStatus,
+      metadata: { order_id: orderId }, client_reference_id: orderId, amount_total: 1729, currency: 'gbp' };
+    sessions.set(sessionId, session);
+    return session;
+  }
+  const readOrder = async (orderId: string) => (await db.query('SELECT * FROM orders WHERE id=$1', [orderId])).rows[0];
+  const queueRecovery = (orderId: string, sessionId: string, signedIn = true) => fetch(`${base}/admin/orders/check`, {
+    method: 'POST', redirect: 'manual',
+    headers: { Origin: base, ...(signedIn ? { Cookie: `timurs_admin=${adminToken}` } : {}) },
+    body: new URLSearchParams({ orderId, sessionId, filter: 'attention' }),
+  });
+  try {
+    const paidOrder = await unresolved();
+    const openOrder = await unresolved();
+    const expiredOrder = await unresolved();
+    const wrongOrder = await unresolved();
+    const missingOrder = await unresolved();
+    const paid = providerSession(paidOrder, 'complete', 'paid');
+    const open = providerSession(openOrder, 'open', 'unpaid');
+    const expired = providerSession(expiredOrder, 'expired', 'unpaid');
+    const wrong = providerSession(wrongOrder, 'complete', 'paid');
+    wrong.client_reference_id = paidOrder;
+    await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
+    await db.query("INSERT INTO admin_sessions VALUES($1,$2,now()+interval '10 minutes')", [hashToken(adminToken), email]);
+    assert.equal((await queueRecovery(paidOrder, paid.id, false)).status, 307);
+    assert.equal((await queueRecovery(paidOrder, 'cs_live_invalid')).status, 400);
+    assert.equal((await readOrder(paidOrder)).payment_candidate_session_id, null);
+
+    for (const [orderId, sessionId] of [
+      [paidOrder, paid.id], [openOrder, open.id], [expiredOrder, expired.id],
+      [wrongOrder, wrong.id], [missingOrder, 'cs_test_missing'],
+    ]) {
+      const response = await queueRecovery(orderId, sessionId);
+      assert.equal(response.status, 303);
+      assert.equal(new URL(response.headers.get('location')!).searchParams.get('notice'), 'queued');
+      const queued = await readOrder(orderId);
+      assert.equal(queued.payment_candidate_session_id, sessionId);
+      assert.equal(queued.stripe_session_id, null, 'The supplied ID is not yet a verified session');
+      if (orderId === paidOrder) await db.query('UPDATE orders SET payment_check_after=NULL WHERE id=$1', [orderId]);
+      assert.equal(await checkDuePayments(stripe, orderId), 1);
+    }
+    assert.equal((await readOrder(paidOrder)).status, 'paid');
+    assert.equal((await readOrder(paidOrder)).stripe_session_id, paid.id);
+    assert.equal((await readOrder(openOrder)).status, 'pending');
+    assert.equal((await readOrder(openOrder)).stripe_session_id, open.id);
+    assert.equal((await readOrder(expiredOrder)).status, 'expired');
+    assert.equal((await readOrder(expiredOrder)).stripe_session_id, expired.id);
+    assert.equal((await readOrder(wrongOrder)).stripe_session_id, null);
+    assert.equal((await readOrder(wrongOrder)).payment_candidate_session_id, null);
+    assert.equal((await readOrder(wrongOrder)).payment_issue, 'session_mismatch');
+    assert.equal((await readOrder(wrongOrder)).access_hash, null);
+    assert.equal((await readOrder(missingOrder)).status, 'checkout_failed', 'A missing Stripe session is not proof a payment was abandoned');
+    assert.equal((await readOrder(missingOrder)).stripe_session_id, null);
+    assert.equal((await readOrder(missingOrder)).payment_issue, 'session_unavailable');
+    assert.equal((await db.query('SELECT receipt_order_id FROM email_outbox WHERE recipient=$1', [email])).rows[0].receipt_order_id, paidOrder);
+    await fulfilSession(paid);
+    const messages = await db.query('SELECT receipt_order_id FROM email_outbox WHERE recipient=$1', [email]);
+    assert.equal(messages.rowCount, 1);
+    assert.equal(messages.rows[0].receipt_order_id, paidOrder);
+    await fulfilSession({ ...expired, payment_status: 'paid' });
+    assert.equal((await readOrder(expiredOrder)).status, 'paid', 'A verified late payment takes precedence over the earlier expired check');
+    assert.equal((await db.query('SELECT 1 FROM email_outbox WHERE receipt_order_id=$1', [expiredOrder])).rowCount, 1);
+  } finally {
+    await db.query('DELETE FROM administrators WHERE email=$1', [email]);
+    await cleanup(id, email);
+  }
+});
+
 test('Checkout SDK request uses all six catalogue prices, snapshots purchase details, and rejects unavailable photos', async () => {
   const { id, email } = await fixture();
   const calls: { fields: URLSearchParams; headers: Headers }[] = [];
@@ -253,6 +338,13 @@ test('uncertain and concurrent Checkout retries reuse one order and Stripe key, 
     stripeStatus = 'expired';
     assert.equal((await (await attempt()).json()).startNewAttempt, true);
     assert.equal(keys.size, 1);
+    await db.query("UPDATE orders SET status='expired' WHERE id=$1", [order.id]);
+    await db.query('UPDATE photos SET published=false WHERE id=$1', [id]);
+    const closed = await handleCheckout(checkoutRequest(id, email, { attemptId }), () => {
+      assert.fail('A terminal order should not require a payment-provider connection');
+    });
+    assert.equal(closed.status, 409);
+    assert.match((await closed.json()).error, /expired/);
   } finally { await cleanup(id, email); }
 });
 
@@ -306,9 +398,10 @@ test('signed webhook handler retrieves payment facts, rejects tampering/live/ove
   } finally { await cleanup(id, email); }
 });
 
-test('verified customer email controls Checkout, forged form email is ignored, and expired sessions require renewed confirmation', async () => {
+test('Checkout rejects changed customer identity or checkout mode and trusts only the current verified email', async () => {
   const { id, email } = await fixture();
   const token = newToken();
+  const otherEmail = `stripe-http-other-${randomUUID()}@example.invalid`, otherToken = newToken();
   const sent: string[] = [];
   const stripe = stripeWithTransport(async (_url, init) => {
     sent.push(new URLSearchParams(String(init?.body)).get('customer_email')!);
@@ -317,24 +410,41 @@ test('verified customer email controls Checkout, forged form email is ignored, a
   try {
     await db.query('INSERT INTO customer_accounts(email) VALUES($1)', [email]);
     await db.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,'account',now()+interval '1 hour')", [hashToken(token),email]);
+    await db.query('INSERT INTO customer_accounts(email) VALUES($1)', [otherEmail]);
+    await db.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,'account',now()+interval '1 hour')", [hashToken(otherToken),otherEmail]);
+
+    const staleForms: Record<string, string>[] = [
+      { useVerifiedEmail: '1', expectedVerifiedEmail: email }, { useVerifiedEmail: '0' }, { useVerifiedEmail: '1' },
+    ];
+    for (const fields of staleForms) {
+      const request = checkoutRequest(id, email, fields);
+      request.headers.set('cookie', `timurs_customer=${otherToken}`);
+      const response = await handleCheckout(request, () => stripe);
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /Reload the photo page/);
+    }
+    assert.equal(sent.length, 0, 'A form must be reviewed again if the verified recipient or sign-in mode changed');
+    assert.equal((await db.query('SELECT 1 FROM orders WHERE photo_id=$1', [id])).rowCount, 0);
+
     for (const kind of ['account','guest']) {
       await db.query('UPDATE customer_sessions SET kind=$2 WHERE token_hash=$1', [hashToken(token),kind]);
-      const request = checkoutRequest(id, 'attacker@example.invalid', { useVerifiedEmail:'1' });
+      const request = checkoutRequest(id, 'another-address@example.invalid', { useVerifiedEmail: '1', expectedVerifiedEmail: email });
       request.headers.set('cookie', `unrelated=1; timurs_customer=${token}; other=2`);
       assert.equal((await handleCheckout(request, () => stripe)).status,200);
       assert.equal(sent.at(-1),email);
     }
     assert.equal((await db.query('SELECT 1 FROM orders WHERE photo_id=$1 AND email=$2',[id,email])).rowCount,2);
     await db.query("UPDATE customer_sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1",[hashToken(token)]);
-    const expired=checkoutRequest(id,email,{useVerifiedEmail:'1'}); expired.headers.set('cookie',`timurs_customer=${token}`);
+    const expired = checkoutRequest(id, email, { useVerifiedEmail: '1', expectedVerifiedEmail: email });
+    expired.headers.set('cookie', `timurs_customer=${token}`);
     assert.equal((await handleCheckout(expired,()=>stripe)).status,401);
     assert.equal(sent.length,2);
     const guest=checkoutRequest(id,email);guest.headers.set('cookie','timurs_customer=forged');
     assert.equal((await handleCheckout(guest,()=>stripe)).status,200);
     assert.equal(sent.at(-1),email);
   } finally {
-    await db.query('DELETE FROM customer_sessions WHERE email=$1',[email]);
-    await db.query('DELETE FROM customer_accounts WHERE email=$1',[email]);
+    await db.query('DELETE FROM customer_sessions WHERE email=ANY($1)', [[email, otherEmail]]);
+    await db.query('DELETE FROM customer_accounts WHERE email=ANY($1)', [[email, otherEmail]]);
     await cleanup(id,email);
   }
 });

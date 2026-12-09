@@ -27,6 +27,7 @@ type Order = {
   payment_issue: keyof typeof paymentIssues | null;
   payment_checked_at: Date | null;
   has_checkout: boolean;
+  has_candidate: boolean;
   created_at: Date;
   paid_at: Date | null;
 };
@@ -34,6 +35,7 @@ type Order = {
 function orderStatus(order: Order) {
   if (order.status === 'paid') return order.payment_issue === 'photo_retired' ? 'Paid · file retired' : 'Paid';
   if (order.status === 'expired') return 'Checkout expired';
+  if (order.has_candidate && !order.payment_issue) return 'Checking Stripe session';
   if (order.payment_issue) return 'Needs attention';
   return order.payment_checked_at ? 'Checkout open' : 'Awaiting payment check';
 }
@@ -51,7 +53,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     return search.size ? ordersPath + '?' + search : ordersPath;
   };
   const result = await db.query<Order>(`SELECT id,email,photo_title,photo_collection,licence,licence_terms,amount,currency,
-    status,created_at,paid_at,payment_issue,payment_checked_at,stripe_session_id IS NOT NULL AS has_checkout
+    status,created_at,paid_at,payment_issue,payment_checked_at,stripe_session_id IS NOT NULL AS has_checkout,
+    payment_candidate_session_id IS NOT NULL AS has_candidate
     FROM orders WHERE archived_at IS NULL AND (NOT $3::boolean OR payment_issue IS NOT NULL) AND
     ($4::text = '' OR id=$5::uuid OR email=$4) ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`,
   [ORDER_PAGE_SIZE + 1, (page - 1) * ORDER_PAGE_SIZE, attentionOnly, q.toLowerCase(), orderId]);
@@ -96,12 +99,16 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         {order.status === 'paid' && <details><summary>Purchased licence text</summary><p className="licence-terms">{order.licence_terms}</p></details>}
         {order.status !== 'paid' && order.status !== 'expired' && <div className="order-actions">
           {order.payment_checked_at && <span>Last checked <time dateTime={order.payment_checked_at.toISOString()}>{ukTime.format(order.payment_checked_at)}</time></span>}
-          {order.has_checkout && stripeConfigured && <form action="/admin/orders/check" method="post">
+          {order.has_candidate && <p>The supplied Stripe session is awaiting verification.</p>}
+          {!order.has_candidate && stripeConfigured && <form action="/admin/orders/check" method="post">
             <input type="hidden" name="orderId" value={order.id} />
             <input type="hidden" name="page" value={page} />
             {q && <input type="hidden" name="q" value={q} />}
             {attentionOnly && <input type="hidden" name="filter" value="attention" />}
-            <button className="primary-button" aria-label={`Check payment for ${order.photo_title}`}>Check payment</button>
+            {!order.has_checkout && <label>Stripe Checkout Session ID
+              <input name="sessionId" placeholder="cs_test_…" maxLength={256} autoComplete="off" required />
+            </label>}
+            <button className="primary-button" aria-label={`${order.has_checkout ? 'Check payment' : 'Verify Stripe session'} for ${order.photo_title}`}>{order.has_checkout ? 'Check payment' : 'Verify Stripe session'}</button>
           </form>}
         </div>}
       </article>;
