@@ -36,14 +36,16 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       <Link href={filterHref()} aria-current={attentionOnly ? undefined : 'page'}>All orders</Link>
       <Link href={filterHref('attention')} aria-current={attentionOnly ? 'page' : undefined}>Needs attention</Link>
     </nav>
-    <form className="admin-search" action={ordersPath} role="search" aria-label="Find orders">
+    <form className="admin-search admin-filters" action={ordersPath} role="search" aria-label="Find orders">
       {attentionOnly && <input type="hidden" name="filter" value="attention" />}
-      <label>Order reference or buyer email<input type="search" name="q" maxLength={254} defaultValue={q} /></label>
+      <div className="admin-search-fields">
+        <label>Order reference or buyer email<input type="search" name="q" maxLength={254} defaultValue={q} /></label>
+        <button type="submit" className="primary-button">Find orders</button>
+      </div>
       <CollectionSelect name="buyer" label="Buyer type" value={buyer}>
         <option value="">All buyer types</option>
         {Object.entries(buyerLabels).map(([value,label]) => <option value={value} key={value}>{label}</option>)}
       </CollectionSelect>
-      <button type="submit" className="primary-button">Find orders</button>
       {(q || buyer) && <Link href={attentionOnly ? '/admin/orders?filter=attention' : ordersPath}>Clear search and buyer filter</Link>}
       <button type="submit" formAction="/admin/orders/export" className="order-export">Download matching orders (CSV)</button>
     </form>
