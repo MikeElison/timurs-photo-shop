@@ -96,6 +96,7 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
 .admin-search input, .admin-search select { min-height: 44px; border: 1px solid var(--input-border); padding: .55rem; font: inherit; color: var(--ink); background: var(--paper); }
 .admin-search input { width: min(19rem, 76vw); }
 .admin-search button { width: auto; min-height: 44px; padding: .65rem 1rem; }
+.admin-search .order-export { border: 1px solid var(--input-border); background: var(--paper); color: var(--green); cursor: pointer; }
 .admin-search a, .admin-edit-link { display: inline-flex; align-items: center; min-height: 44px; }
 .collection-filters { column-gap: 1.5rem; }
 .collection-search-fields { display: flex; align-items: end; gap: .5rem; width: min(100%, 26rem); }

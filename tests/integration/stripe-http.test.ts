@@ -12,6 +12,8 @@ import { hashToken, newToken } from '../../lib/security';
 import { LICENCE_DRAFT_VERSION, licenceSnapshot } from '../../lib/licences';
 import { checkDuePayments, queuePaymentCheck } from '../../lib/payment-recovery';
 import { downloadEntitlement, fulfilSession, issueDownload } from '../../lib/orders';
+import { CUSTOMER_COOKIE, redeemCustomerAccess, requestCustomerAccess } from '../../lib/customers';
+import { deleteUnsoldPhoto } from '../../lib/photo-deletion';
 
 const base = testOrigin, secret = 'whsec_synthetic_not_a_real_secret';
 const previous = { NODE_ENV: process.env.NODE_ENV, LOCAL_CATALOG: process.env.LOCAL_CATALOG, APP_URL: process.env.APP_URL };
@@ -37,10 +39,11 @@ async function cleanup(id: string, email: string) {
   await removePhoto(id);
   for (const row of mail.rows) await unlink(`.local-data/mail/${row.id}.txt`).catch(() => {});
 }
-function checkoutRequest(id: string, email: string, fields: Record<string, string> = {}, origin = base) {
+function checkoutRequest(id: string, email: string, fields: Record<string, string> = {}, origin = base, customerToken?: string) {
   const currency = fields.currency ?? 'GBP', licence = fields.licence ?? 'personal';
   const expectedAmount = prices[currency as keyof typeof prices]?.[licence as 'personal' | 'commercial'] ?? 1729;
-  return new Request(`${base}/api/checkout`, { method: 'POST', headers: { host: new URL(base).host, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
+  return new Request(`${base}/api/checkout`, { method: 'POST', headers: { host: new URL(base).host, origin, 'content-type': 'application/x-www-form-urlencoded',
+    ...(customerToken ? { cookie: `${CUSTOMER_COOKIE}=${customerToken}` } : {}) }, body: new URLSearchParams({
     photoId: id, email, currency, licence, attemptId: randomUUID(), expectedAmount: String(expectedAmount), licenceVersion: LICENCE_DRAFT_VERSION, ...fields,
   }) });
 }
@@ -346,6 +349,113 @@ test('uncertain and concurrent Checkout retries reuse one order and Stripe key, 
     assert.equal(closed.status, 409);
     assert.match((await closed.json()).error, /expired/);
   } finally { await cleanup(id, email); }
+});
+
+test('only a definitive first creation rejection closes an unsold checkout for deletion', async () => {
+  const refused = await fixture(), uncertain = await fixture();
+  const refusedAttempt = randomUUID(), uncertainAttempt = randomUUID();
+  const adminToken = newToken();
+  let outcome: 'rejected' | 'lost' = 'rejected';
+  let requests = 0;
+  const stripe = stripeWithTransport(async () => {
+    requests++;
+    if (outcome === 'lost') throw new Error('Synthetic interrupted provider response');
+    return Response.json({ error: { type: 'invalid_request_error', code: 'parameter_missing' } }, { status: 400 });
+  });
+  const send = ({ id, email }: Awaited<ReturnType<typeof fixture>>, attemptId: string) =>
+    handleCheckout(checkoutRequest(id, email, { attemptId }), () => stripe);
+  try {
+    const declined = await send(refused, refusedAttempt);
+    assert.equal(declined.status, 503);
+    assert.equal((await declined.json()).startNewAttempt, true);
+    assert.equal((await send(refused, refusedAttempt)).status, 409);
+    assert.equal(requests, 1);
+    const { rows: [closed] } = await db.query(`SELECT id,status,checkout_rejected,stripe_session_id,payment_check_after
+      FROM orders WHERE checkout_attempt_id=$1`, [refusedAttempt]);
+    assert.equal(closed.status, 'expired');
+    assert.equal(closed.checkout_rejected, true);
+    assert.equal(closed.stripe_session_id, null);
+    assert.equal(closed.payment_check_after, null);
+    assert.equal(await checkDuePayments(stripe, closed.id), 0);
+    await db.query('INSERT INTO administrators(email) VALUES($1)', [refused.email]);
+    await db.query("INSERT INTO admin_sessions(token_hash,email,expires_at) VALUES($1,$2,now()+interval '5 minutes')", [hashToken(adminToken), refused.email]);
+    const orders = await fetch(`${base}/admin/orders?q=${closed.id}`, { headers: { Cookie: `timurs_admin=${adminToken}` } });
+    const html = await orders.text();
+    assert.match(html, /Checkout declined/);
+    assert.match(html, /No session was created/);
+    await db.query('UPDATE photos SET published=false WHERE id=$1', [refused.id]);
+    assert.equal(await deleteUnsoldPhoto(refused.id, 1), 'done');
+    assert.equal((await db.query('SELECT photo_id FROM orders WHERE id=$1', [closed.id])).rows[0].photo_id, null);
+
+    outcome = 'lost';
+    assert.equal((await send(uncertain, uncertainAttempt)).status, 503);
+    outcome = 'rejected';
+    assert.equal((await (await send(uncertain, uncertainAttempt)).json()).startNewAttempt, false);
+    const { rows: [open] } = await db.query(`UPDATE orders SET payment_check_after=now()
+      WHERE checkout_attempt_id=$1 RETURNING id,status,checkout_rejected`, [uncertainAttempt]);
+    assert.equal(open.status, 'checkout_failed');
+    assert.equal(open.checkout_rejected, false);
+    assert.equal(await checkDuePayments(stripe, open.id), 1);
+    assert.equal((await db.query('SELECT payment_issue FROM orders WHERE id=$1', [open.id])).rows[0].payment_issue, 'missing_session');
+    await db.query('UPDATE photos SET published=false WHERE id=$1', [uncertain.id]);
+    assert.equal(await deleteUnsoldPhoto(uncertain.id, 1), 'blocked');
+  } finally {
+    await db.query('DELETE FROM administrators WHERE email=$1', [refused.email]);
+    await db.query('DELETE FROM orders WHERE checkout_attempt_id=$1 AND photo_id IS NULL', [refusedAttempt]);
+    await cleanup(refused.id, refused.email);
+    await cleanup(uncertain.id, uncertain.email);
+  }
+});
+
+test('a rejection after an SDK retry leaves the original checkout outcome unresolved', async () => {
+  const { id, email } = await fixture();
+  const attemptId = randomUUID();
+  let sent = 0;
+  const stripe = new Stripe('sk_test_synthetic', { maxNetworkRetries: 1, httpClient: Stripe.createFetchHttpClient(async () => {
+    if (++sent === 1) return Response.json({ error: { type: 'api_error' } }, { status: 503, headers: { 'stripe-should-retry': 'true' } });
+    return Response.json({ error: { type: 'invalid_request_error', code: 'parameter_missing' } }, { status: 400 });
+  }) });
+  try {
+    const response = await handleCheckout(checkoutRequest(id, email, { attemptId }), () => stripe);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).startNewAttempt, false);
+    assert.equal(sent, 2);
+    const order = (await db.query('SELECT status,checkout_rejected FROM orders WHERE checkout_attempt_id=$1', [attemptId])).rows[0];
+    assert.deepEqual(order, { status: 'checkout_failed', checkout_rejected: false });
+  } finally { await cleanup(id, email); }
+});
+
+test('a recovered guest can check out with a verified email and still receives a guest buyer label', async () => {
+  const { id, email } = await fixture();
+  const attemptId = randomUUID();
+  const sessionId = `cs_test_${randomUUID()}`;
+  const stripe = stripeWithTransport(async (_url, init) => {
+    assert.equal(new URLSearchParams(String(init?.body)).get('customer_email'), email);
+    return Response.json({ id: sessionId, livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_synthetic' });
+  });
+  try {
+    await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at,buyer_label)
+      VALUES($1,$2,$3,'First guest purchase','personal','Test','GBP',1729,'paid',now(),'first_guest')`, [randomUUID(), id, email]);
+    await requestCustomerAccess(email, 'recover');
+    const mail = (await db.query('SELECT body FROM email_outbox WHERE recipient=$1', [email])).rows[0];
+    const token = /#token=([a-f\d]{64})/.exec(mail.body)?.[1];
+    const access = await redeemCustomerAccess(token, 'recover');
+    assert.ok(access);
+    const checkout = await handleCheckout(checkoutRequest(id, 'another@example.invalid', {
+      attemptId, useVerifiedEmail: '1', expectedVerifiedEmail: email,
+    }, base, access.session), () => stripe);
+    assert.equal(checkout.status, 200);
+    const order = (await db.query('SELECT id,checkout_verified_email FROM orders WHERE checkout_attempt_id=$1', [attemptId])).rows[0];
+    assert.equal(order.checkout_verified_email, true);
+    await fulfilSession({ id: sessionId, livemode: false, mode: 'payment', payment_status: 'paid', currency: 'gbp',
+      amount_total: 1729, metadata: { order_id: order.id }, client_reference_id: order.id });
+    assert.equal((await db.query('SELECT buyer_label FROM orders WHERE id=$1', [order.id])).rows[0].buyer_label, 'returning_guest');
+    assert.equal((await db.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount, 0);
+  } finally {
+    await db.query('DELETE FROM customer_sessions WHERE email=$1', [email]);
+    await db.query('DELETE FROM customer_access_requests WHERE email_hash=$1', [hashToken(email)]);
+    await cleanup(id, email);
+  }
 });
 
 test('signed webhook handler retrieves payment facts, rejects tampering/live/oversize events, and retries without duplicate fulfilment', async () => {

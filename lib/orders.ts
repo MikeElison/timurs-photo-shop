@@ -40,12 +40,7 @@ export async function fulfilSession(session: PaymentSession) {
       // even if the creating request failed before it saved the session ID.
       const paid = await client.query(`WITH confirmation AS (SELECT clock_timestamp() AS paid_time)
         UPDATE orders o SET status='paid', stripe_session_id=$3, paid_at=c.paid_time,
-        buyer_label=coalesce(o.buyer_label,(CASE WHEN EXISTS (
-          SELECT 1 FROM orders prior WHERE prior.email=o.email AND prior.status='paid'
-        ) THEN 'returning_' ELSE 'first_' END) ||
-        (CASE WHEN o.checkout_verified_email OR EXISTS (
-          SELECT 1 FROM customer_accounts a WHERE a.email=o.email AND a.verified_at<=c.paid_time
-        ) THEN 'registered' ELSE 'guest' END)),
+        checkout_rejected=false,
         access_hash=$2, access_expires_at=CASE WHEN $2::text IS NOT NULL THEN c.paid_time+interval '30 days' END, payment_check_after=NULL,
         payment_check_token=NULL, payment_candidate_session_id=NULL, payment_issue=$4
         FROM confirmation c WHERE o.id=$1 RETURNING o.paid_at`, [order.id, token ? hashToken(token) : null, session.id, retired ? 'photo_retired' : null]);

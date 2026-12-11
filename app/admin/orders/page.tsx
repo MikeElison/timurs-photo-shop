@@ -2,6 +2,7 @@ import { collectionHref } from '../../../lib/admin-search';
 import { listAdminOrders, orderFilters, orderStatus } from '../../../lib/admin-orders';
 import { buyerLabels } from '../../../lib/buyer-labels';
 import Link from 'next/link';
+import CollectionSelect from '../../../components/CollectionSelect';
 import Pagination from '../../../components/Pagination';
 import { requireAdmin } from '../../../lib/admin-access';
 import { ORDER_PAGE_SIZE, pageOf, parsePage } from '../../../lib/pagination';
@@ -38,14 +39,14 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     <form className="admin-search" action={ordersPath} role="search" aria-label="Find orders">
       {attentionOnly && <input type="hidden" name="filter" value="attention" />}
       <label>Order reference or buyer email<input type="search" name="q" maxLength={254} defaultValue={q} /></label>
-      <label>Buyer type<select name="buyer" defaultValue={buyer ?? ''}>
+      <CollectionSelect name="buyer" label="Buyer type" value={buyer}>
         <option value="">All buyer types</option>
         {Object.entries(buyerLabels).map(([value,label]) => <option value={value} key={value}>{label}</option>)}
-      </select></label>
-      <button className="primary-button">Find orders</button>
+      </CollectionSelect>
+      <button type="submit" className="primary-button">Find orders</button>
       {(q || buyer) && <Link href={attentionOnly ? '/admin/orders?filter=attention' : ordersPath}>Clear search and buyer filter</Link>}
+      <button type="submit" formAction="/admin/orders/export" className="order-export">Download matching orders (CSV)</button>
     </form>
-    <p><a href={collectionHref('/admin/orders/export', query)}>Download matching orders (CSV)</a></p>
     {params.notice === 'queued' && <p role="status">Payment check queued. Reload this page in about 30 seconds.</p>}
     {params.notice === 'unavailable' && <p role="status">This order was checked recently, already has a check in progress, or has closed.</p>}
     {!orders.items.length && <p>{buyer ? 'No orders match these filters on this page.' : q ? 'No orders match this search on this page.' : page > 1 ? 'No orders on this page.' : attentionOnly ? 'No orders need attention.' : 'No orders yet.'}</p>}
@@ -66,7 +67,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
           {order.paid_at && <div><dt>Paid</dt><dd><time dateTime={order.paid_at.toISOString()}>{ukTime.format(order.paid_at)}</time></dd></div>}
         </dl>
         {order.payment_issue && <p>{paymentIssues[order.payment_issue]}</p>}
-        {order.status === 'expired' && <p>This checkout expired unpaid. The buyer can start a new checkout.</p>}
+        {order.status === 'expired' && <p>{order.checkout_rejected
+          ? 'Stripe declined to start this checkout. No session was created. The buyer can start a new checkout.'
+          : 'This checkout expired unpaid. The buyer can start a new checkout.'}</p>}
         {order.status === 'paid' && <details><summary>Purchased licence text</summary><p className="licence-terms">{order.licence_terms}</p></details>}
         {order.status !== 'paid' && order.status !== 'expired' && <div className="order-actions">
           {order.payment_checked_at && <span>Last checked <time dateTime={order.payment_checked_at.toISOString()}>{ukTime.format(order.payment_checked_at)}</time></span>}

@@ -7,6 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 const checkout = process.cwd();
 const httpOnly = process.argv[2] === '--uploads-only';
+const suite = process.argv[2] === '--browser' ? 'tests/browser' : 'tests/integration';
 // PostgreSQL Unix socket paths are limited in length on macOS.
 const temporaryRoot = await realpath('/tmp');
 const work = await mkdtemp(path.join(temporaryRoot, 'timurs-test-'));
@@ -80,9 +81,9 @@ try {
     await wait(250, undefined, { signal: abort.signal });
   }
   if (!httpOnly) {
-    const tests = (await readdir(path.join(work, 'tests/integration'))).filter(name => name.endsWith('.test.ts')).sort();
+    const tests = (await readdir(path.join(work, suite))).filter(name => name.endsWith('.test.ts')).sort();
     await run(['--conditions=react-server', '--import', 'tsx', '--test', '--test-concurrency=1',
-      ...tests.map(name => 'tests/integration/' + name)]);
+      ...tests.map(name => `${suite}/${name}`)]);
   } else {
     await run(['--conditions=react-server', '--import', 'tsx', 'scripts/check-upload-http.mjs']);
   }

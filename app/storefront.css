@@ -108,7 +108,7 @@
 .photo-detail-image { background: var(--mount); }
 .photo-detail-image img { display: block; width: 100%; height: auto; max-height: min(78vh, 54rem); object-fit: contain; }
 .photo-detail-figure figcaption { margin-top: .65rem; color: var(--muted); font-size: .82rem; }
-.photo-sale { grid-area: sale; }
+.photo-sale { grid-area: sale; min-inline-size: 0; }
 .photo-specification {
   display: flex;
   flex-wrap: wrap;
@@ -118,7 +118,8 @@
   border-block: 1px solid var(--rule);
 }
 .photo-specification dt { color: var(--muted); font-size: .78rem; }
-.photo-specification dd { margin: .2rem 0 0; font-size: .92rem; font-weight: 600; }
+.photo-specification > div { min-inline-size: 0; max-inline-size: 100%; }
+.photo-specification dd { margin: .2rem 0 0; font-size: .92rem; font-weight: 600; overflow-wrap: anywhere; }
 
 .purchase { margin: 0; padding: clamp(.95rem, 2vw, 1.45rem); border: 1px solid var(--rule); background: #fcfaf5; }
 .purchase .currency { display: flex; gap: 1rem; justify-content: space-between; align-items: center; font-weight: 600; }

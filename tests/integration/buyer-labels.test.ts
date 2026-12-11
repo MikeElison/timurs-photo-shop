@@ -1,6 +1,7 @@
 import { testOrigin } from './test-environment.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { after, test } from 'node:test';
 import { prices } from '../../lib/photos';
 import { db } from '../../lib/db';
@@ -8,6 +9,34 @@ import { fulfilSession } from '../../lib/orders';
 import { hashToken, newToken } from '../../lib/security';
 
 after(() => db.end());
+
+test('migration corrects historical guest labels without applying later registration to earlier sales', async () => {
+  const migration = await readFile(new URL('../../db/migrations/020_checkout_rejections_and_buyer_labels.sql', import.meta.url), 'utf8');
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`CREATE SCHEMA buyer_upgrade_test;
+      SET LOCAL search_path TO buyer_upgrade_test;
+      CREATE TABLE customer_accounts(email text PRIMARY KEY, verified_at timestamptz NOT NULL);
+      CREATE TABLE orders(id integer PRIMARY KEY,email text,status text,paid_at timestamptz,buyer_label text,
+        stripe_session_id text,payment_checked_at timestamptz,checkout_verified_email boolean);
+      INSERT INTO customer_accounts VALUES('buyer@example.invalid','2026-12-02T00:00Z');
+      INSERT INTO orders VALUES
+        (1,'buyer@example.invalid','paid','2026-12-01T00:00Z','first_registered',NULL,NULL,true),
+        (2,'buyer@example.invalid','paid','2026-12-03T00:00Z','returning_registered',NULL,NULL,true),
+        (3,'guest@example.invalid','paid','2026-12-03T00:00Z','first_registered',NULL,NULL,true),
+        (4,'guest@example.invalid','pending',NULL,NULL,NULL,NULL,true);`);
+    await client.query(migration);
+    const labels = async () => (await client.query('SELECT buyer_label FROM orders ORDER BY id')).rows.map(row => row.buyer_label);
+    assert.deepEqual(await labels(), ['first_guest', 'returning_registered', 'first_guest', null]);
+    // An older fulfilment worker can still try to write the former guest label during deployment.
+    await client.query("UPDATE orders SET status='paid',paid_at='2026-12-04T00:00Z',buyer_label='returning_registered' WHERE id=4");
+    assert.deepEqual(await labels(), ['first_guest', 'returning_registered', 'first_guest', 'returning_guest']);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});
 
 test('buyer labels survive later registration, concurrent sales count once, and admin export honours filters', async () => {
   const photo = randomUUID(), search = randomUUID();

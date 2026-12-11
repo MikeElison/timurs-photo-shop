@@ -76,6 +76,8 @@ The tests cover exact price parsing, missing currency prices, field lengths, fil
 
 The integration and upload checks each start their own temporary PostgreSQL database and development server, then clean up. Keep PostgreSQL command-line tools on your PATH. The checks use simulated services and their own settings.
 
+The browser regressions use the same temporary setup. Install headless Chromium once with `npx playwright install --only-shell chromium`, then run `npm run test:browser`.
+
 GitHub Actions runs the verification on pushes and pull requests. Open **Actions → Shop checks** in the repository and select a run to see each command's result. The workflow checks the code independently of Render deployment and uses no shop credentials. [Workflow](.github/workflows/checks.yml)
 
 To check upload limits on their own, run:

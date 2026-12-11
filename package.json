@@ -14,6 +14,7 @@
     "db:stop": "node scripts/db.mjs stop",
     "db:migrate:staging": "node scripts/staging-migrate.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
+    "test:browser": "node scripts/run-integration.mjs --browser",
     "test:uploads:http": "node scripts/run-integration.mjs --uploads-only",
     "admin:add": "node scripts/admin-add.mjs",
     "admin:add:staging": "node scripts/admin-add.mjs --staging",
@@ -55,6 +56,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "playwright": "1.66.0",
     "typescript": "^7.0.2"
   }
 }

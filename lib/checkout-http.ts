@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import Stripe from 'stripe';
 import { assertOriginal } from './photo-storage';
 import { smallForm } from './http-form';
 import { db } from './db';
@@ -10,11 +11,11 @@ import { LICENCE_DRAFT_VERSION, licenceSnapshot, type LicenceKind } from './lice
 import { customerIdentity, CUSTOMER_COOKIE } from './customers';
 import { currencies, money, type Currency } from './photos';
 
-const orderFields = 'id, photo_id, email, licence, licence_terms, currency, amount, photo_title, status, stripe_session_id, created_at, checkout_verified_email, checkout_options_version';
+const orderFields = 'id, photo_id, email, licence, licence_terms, currency, amount, photo_title, status, stripe_session_id, created_at, checkout_verified_email, checkout_options_version, checkout_rejected';
 type CheckoutOrder = {
   id: string; photo_id: string; email: string; licence: LicenceKind; licence_terms: string; currency: Currency;
   amount: number; photo_title: string; status: string; stripe_session_id: string | null;
-  created_at: Date; checkout_verified_email: boolean; checkout_options_version: number;
+  created_at: Date; checkout_verified_email: boolean; checkout_options_version: number; checkout_rejected: boolean;
 };
 type CheckoutSelection = {
   photoId: string; email: string; currency: Currency; licence: LicenceKind;
@@ -40,6 +41,7 @@ function attemptError(order: CheckoutOrder, selection: CheckoutSelection) {
     return errorResponse('This checkout is already paid. Check your purchase email or My purchases. Choose Start a new checkout only if you want another purchase.', 409, true);
   }
   if (order.status === 'expired') {
+    if (order.checkout_rejected) return errorResponse('Stripe declined to start this checkout. Choose Start a new checkout to try again.', 409, true);
     return errorResponse('This checkout expired. Choose Start a new checkout to try again.', 409, true);
   }
   if (order.licence_terms !== selection.terms) {
@@ -49,6 +51,34 @@ function attemptError(order: CheckoutOrder, selection: CheckoutSelection) {
   if (!order.stripe_session_id && Date.now() - order.created_at.getTime() >= 23 * 3600000) {
     return errorResponse('This checkout can no longer be resumed. Check your purchase email before starting a new checkout.', 409, true);
   }
+}
+
+function definitiveCreationRejection(error: unknown) {
+  if (error instanceof Stripe.errors.StripeAuthenticationError && error.statusCode === 401) return true;
+  if (error instanceof Stripe.errors.StripePermissionError && error.statusCode === 403) return true;
+  return error instanceof Stripe.errors.StripeInvalidRequestError && error.statusCode === 400 &&
+    ['parameter_missing', 'parameter_unknown', 'parameter_invalid_empty', 'amount_too_small'].includes(error.code ?? '');
+}
+
+async function createCheckout(stripe: Stripe, orderId: string, firstAttempt: boolean, params: Stripe.Checkout.SessionCreateParams) {
+  const key = `checkout:${orderId}`;
+  let requests = 0;
+  const countRequest = (event: Stripe.RequestEvent) => { if (event.idempotency_key === key) requests++; };
+  // stripe-node can retry a request internally after a connection failure. A
+  // rejection on the second wire request cannot rule out that first request.
+  if (firstAttempt) stripe.on('request', countRequest);
+  try {
+    return await stripe.checkout.sessions.create(params, { idempotencyKey: key });
+  } catch (error) {
+    if (firstAttempt && requests === 1 && definitiveCreationRejection(error)) {
+      const closed = await db.query(`UPDATE orders SET status='expired', checkout_rejected=true, payment_checked_at=now(),
+        payment_issue=NULL, payment_check_after=NULL, payment_check_token=NULL
+        WHERE id=$1 AND checkout_create_attempts=1 AND status IN ('pending','checkout_failed')
+          AND stripe_session_id IS NULL AND payment_candidate_session_id IS NULL`, [orderId]);
+      if (closed.rowCount) return null;
+    }
+    throw error;
+  } finally { if (firstAttempt) stripe.off('request', countRequest); }
 }
 
 export async function handleCheckout(request: Request, client = stripeClient) {
@@ -111,14 +141,27 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       // A unique attempt ID lets concurrent requests converge on one order.
       // The revision check covers a price/publication change during this request.
       const result = await db.query<CheckoutOrder>(`INSERT INTO orders
-        (id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,checkout_attempt_id,checkout_verified_email,checkout_options_version)
-        SELECT $1,id,$2,title,collection,$3,$4,$5,$6,$7,$8,2 FROM photos WHERE id=$9 AND published AND revision=$10 FOR SHARE
+        (id,photo_id,email,photo_title,photo_collection,licence,licence_terms,currency,amount,checkout_attempt_id,checkout_verified_email,checkout_options_version,checkout_create_attempts)
+        SELECT $1,id,$2,title,collection,$3,$4,$5,$6,$7,$8,2,0 FROM photos WHERE id=$9 AND published AND revision=$10 FOR SHARE
         ON CONFLICT (checkout_attempt_id) DO NOTHING RETURNING ${orderFields}`,
         [randomUUID(), email, licence, terms, currency, amount, attemptId, verified, photoId, photo.revision]);
       order = result.rows[0] ?? await findAttempt(attemptId);
       if (!order) return errorResponse('The listing changed. Reload the photo page and review it before continuing.', 409);
       const error = attemptError(order, selection);
       if (error) return error;
+    }
+
+    let firstAttempt = false;
+    if (!order.stripe_session_id) {
+      const claim = await db.query<CheckoutOrder & { checkout_create_attempts: number | null }>(`UPDATE orders
+        SET checkout_create_attempts=checkout_create_attempts+(CASE WHEN stripe_session_id IS NULL THEN 1 ELSE 0 END)
+        WHERE id=$1 AND status IN ('pending','checkout_failed') RETURNING ${orderFields}, checkout_create_attempts`, [order.id]);
+      const current = claim.rows[0] ?? await findAttempt(attemptId);
+      if (!current) return errorResponse('This checkout is no longer available.', 409, true);
+      const error = attemptError(current, selection);
+      if (error) return error;
+      order = current;
+      firstAttempt = claim.rows[0]?.checkout_create_attempts === 1;
     }
 
     let session;
@@ -133,7 +176,7 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       creatingOrderId = order.id;
       // Stripe requires identical parameters on retries of old idempotency keys.
       const currentOptions = order.checkout_options_version >= 2;
-      session = await stripe.checkout.sessions.create({
+      session = await createCheckout(stripe, order.id, firstAttempt, {
         ...(currentOptions ? { adaptive_pricing: { enabled: false } } : {}),
         mode: 'payment', allowed_payment_method_types: ['card'], customer_email: order.email,
         line_items: [{ quantity: 1, price_data: {
@@ -142,7 +185,8 @@ export async function handleCheckout(request: Request, client = stripeClient) {
         } }],
         metadata: { order_id: order.id }, client_reference_id: order.id,
         success_url: appOrigin() + '/checkout/return' + (currentOptions ? '#attempt=' + attemptId : ''), cancel_url: `${appOrigin()}/photos/${photo.slug}`,
-      }, { idempotencyKey: `checkout:${order.id}` });
+      });
+      if (!session) return errorResponse('Stripe declined to start this checkout. Choose Start a new checkout to try again.', 503, true);
     }
     if (session.livemode || !session.url) throw new Error('Invalid test Checkout response.');
     const url = new URL(session.url);
@@ -155,7 +199,7 @@ export async function handleCheckout(request: Request, client = stripeClient) {
         payment_check_token=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_check_token END,
         payment_checked_at=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_checked_at END,
         payment_issue=CASE WHEN stripe_session_id IS NULL THEN NULL ELSE payment_issue END
-        WHERE id=$1 AND (stripe_session_id IS NULL OR stripe_session_id=$2) RETURNING status`, [creatingOrderId, session.id]);
+        WHERE id=$1 AND NOT checkout_rejected AND (stripe_session_id IS NULL OR stripe_session_id=$2) RETURNING status`, [creatingOrderId, session.id]);
       if (!bound.rowCount) throw new Error('Conflicting Checkout session.');
       if (bound.rows[0].status === 'paid') {
         return errorResponse('This checkout is already paid. Check your purchase email or My purchases.', 409, true);

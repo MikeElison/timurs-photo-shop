@@ -6,6 +6,7 @@ import { uploadStorage, type StagedPhotoObject } from './object-storage';
 import type { CaptureDetails, RawFormat } from './photo-metadata';
 import { readImageDetails } from './read-photo-details';
 import { makePreview, removePhoto, storePhoto } from './photo-storage';
+import { withPhotoUploadLock } from './photo-upload-lock';
 import { previewSizes } from './responsive-previews';
 
 type DraftFields = ReturnType<typeof photoFields>;
@@ -24,7 +25,7 @@ function savedOutcome(attempt: NonNullable<Awaited<ReturnType<typeof findAttempt
   return attempt.upload_fingerprint === fingerprint ? 'saved' : 'different';
 }
 
-const insertDraft = (text: string, values: unknown[]) => db.query(text, values);
+const insertDraft = (_id: string, persist: () => Promise<boolean>) => persist();
 
 type ProcessedDraft = Omit<Awaited<ReturnType<typeof makePreview>>, 'format' | 'originalWidth' | 'originalHeight'> & {
   format: 'jpeg' | 'png' | RawFormat;
@@ -66,15 +67,18 @@ export async function savePreparedDraft(
   await storePhoto(id, original, processed.preview, storage, processed.variants);
   let insertUncertain = false;
   try {
-    const result = await insert(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage,
+    const saved = await insert(id, () => withPhotoUploadLock(attemptId, async client => {
+      const result = await client.query(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage,
       original_format,original_bytes,original_colour_profile,image_description,responsive_preview,upload_attempt_id,upload_fingerprint,capture_details)
       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true,$15,$16,$17
       WHERE NOT EXISTS (SELECT 1 FROM deleted_photo_upload_attempts WHERE attempt_id=$15)
       ON CONFLICT (upload_attempt_id) DO NOTHING`,
-    [id, fields.title, fields.collection, fields.description, processed.width, processed.height, processed.originalWidth,
-      processed.originalHeight, fields.prices, storage, processed.format, processed.byteLength, processed.colourProfile,
-      fields.imageDescription, attemptId, fingerprint, processed.capture]);
-    if (result.rowCount) return 'saved';
+      [id, fields.title, fields.collection, fields.description, processed.width, processed.height, processed.originalWidth,
+        processed.originalHeight, fields.prices, storage, processed.format, processed.byteLength, processed.colourProfile,
+        fields.imageDescription, attemptId, fingerprint, processed.capture]);
+      return Boolean(result.rowCount);
+    }));
+    if (saved) return 'saved';
   } catch { insertUncertain = true; }
 
   const confirmed = await findAttempt(attemptId).catch(() => undefined);
