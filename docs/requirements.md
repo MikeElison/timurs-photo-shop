@@ -37,7 +37,7 @@ Real images and branding; file types/sizes; actual prices; final licence terms; 
 
 ## Milestone 2 — local photo administration
 
-Implemented locally: isolated PostgreSQL catalogue; JPEG/PNG upload (20 MiB, 50 MP limits); private original preservation; resized, permanently watermarked, metadata-stripped previews; draft/published state; editing metadata and explicit prices in all three currencies. Uploaded photo prices drive the gallery/details selector. Original sample illustrations remain labelled.
+The app supports an isolated PostgreSQL catalogue, JPEG and PNG upload (50 MiB, 50 MP limits), and direct RAW upload to Amazon S3 (250 MiB). It preserves private originals, generates resized, permanently watermarked previews without source metadata, and supports draft and published states, editable listing metadata and explicit prices in all three currencies. Uploaded photo prices drive the gallery and photo page. Sample illustrations remain labelled.
 
 Administration is deliberately development-only with loopback Host and same-origin mutation checks, not a production authentication system. The database uses a private Unix socket. Private filesystem storage stands in for future object storage. Payments, customers, accounts, emails, deployment, and deletion/replacement of originals remain outside this milestone. Actual licence terms are still pending. Git excludes all uploaded files and database data.
 

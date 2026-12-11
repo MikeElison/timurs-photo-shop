@@ -77,10 +77,10 @@ test('smallest accepted landscape and portrait previews have visible watermarks'
   }
 });
 
-test('file validation accepts exactly 20 MiB and rejects empty, missing, or larger files', () => {
-  const file = new File([new Uint8Array(20 * 1024 * 1024)], 'boundary.jpg');
+test('file validation accepts exactly 50 MiB and rejects empty, missing, or larger files', () => {
+  const file = new File([new Uint8Array(50 * 1024 * 1024)], 'boundary.jpg');
   assert.equal(uploadFile(file), file);
-  for (const value of [null, 'not a file', new File([], 'empty.jpg'), new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'too-large.jpg')]) {
-    assert.throws(() => uploadFile(value), /up to 20 MiB/);
+  for (const value of [null, 'not a file', new File([], 'empty.jpg'), new File([new Uint8Array(50 * 1024 * 1024 + 1)], 'too-large.jpg')]) {
+    assert.throws(() => uploadFile(value), /up to 50 MiB/);
   }
 });

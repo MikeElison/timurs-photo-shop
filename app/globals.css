@@ -114,4 +114,13 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
 .admin-photo-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; }
 .admin-photo-editor img { width: 100%; height: auto; }
 .admin-photo-editor .photo-form { margin-top: 0; min-width: 0; }
+.original-photo-details { border: 1px solid var(--input-border); padding: 14px; margin-bottom: 20px; }
+.original-photo-details summary { cursor: pointer; font-weight: 600; }
+.original-photo-details p { font-size: 13px; line-height: 1.5; }
+.original-photo-details fieldset { min-width: 0; padding: 10px 0; }
+.original-photo-details legend { font-weight: 600; }
+.capture-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.photo-form .photo-details-toggle { display: flex; align-items: flex-start; gap: 8px; }
+.photo-form .photo-details-toggle input[type=checkbox] { width: auto; margin: 1px 0 0; accent-color: #293f37; }
+.photo-details-toggle small { display: block; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .admin-photo-editor { grid-template-columns: minmax(0, 1fr); } }

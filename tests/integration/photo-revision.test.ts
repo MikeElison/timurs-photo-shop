@@ -9,6 +9,8 @@ import { db } from '../../lib/db';
 import { hashToken, newToken } from '../../lib/security';
 import { prices } from '../../lib/photos';
 import { makePreview, removePhoto, storePhoto } from '../../lib/photo-storage';
+import { captureFields } from '../../lib/photo-metadata';
+import { readImageDetails } from '../../lib/read-photo-details';
 
 const { encodeReply } = createRequire(import.meta.url)('next/dist/compiled/react-server-dom-turbopack/client.node');
 const base = testOrigin;
@@ -17,16 +19,20 @@ after(() => db.end());
 test('an older photo editor cannot overwrite a newer publication and price', async () => {
   const id = randomUUID(), email = `revision-${randomUUID()}@example.invalid`, token = newToken();
   const cookie = `timurs_admin=${token}`;
-  const original = await sharp({ create: { width: 1200, height: 800, channels: 3, background: 'teal' } }).jpeg().toBuffer();
+  const original = await sharp({ create: { width: 1200, height: 800, channels: 3, background: 'teal' } })
+    .withExif({ IFD0: { Make: 'Test camera', Model: 'Private camera model' } }).jpeg().toBuffer();
   const image = await makePreview(original);
+  const capture = await readImageDetails(original, 'private.jpg');
+  assert.deepEqual(capture.Model, { value: 'Private camera model', visible: false });
+  assert.ok(!(await sharp(image.preview).metadata()).exif);
   const view = { q: 'Revision', visibility: 'draft', sort: 'edited', direction: 'oldest' };
   const query = new URLSearchParams(view).toString();
   const htmlQuery = query.replaceAll('&', '&amp;');
   try {
     await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
     await db.query("INSERT INTO admin_sessions(token_hash,email,expires_at) VALUES($1,$2,now()+interval '5 minutes')", [hashToken(token), email]);
-    await db.query(`INSERT INTO photos(id,title,collection,description,width,height,prices,responsive_preview)
-      VALUES($1,'Revision fixture','Tests','Draft',$2,$3,$4,true)`, [id, image.width, image.height, prices]);
+    await db.query(`INSERT INTO photos(id,title,collection,description,width,height,prices,responsive_preview,capture_details,original_format)
+      VALUES($1,'Revision fixture','Tests','Draft',$2,$3,$4,true,$5,'jpeg')`, [id, image.width, image.height, prices, capture]);
     const filtered = await fetch(`${base}/admin?${query}`, { headers: { Cookie: cookie } });
     const listing = await filtered.text();
     assert.ok(listing.includes(`href="/admin/photos/${id}?${htmlQuery}"`));
@@ -37,6 +43,8 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
     assert.ok(editor.includes('name="revision" value="1"'));
     assert.ok(editor.includes(`href="/admin?${htmlQuery}&amp;page=2"`));
     assert.ok(editor.includes('name="page" value="2"'));
+    assert.ok(editor.includes('Original file and camera details'));
+    assert.ok(editor.includes('Private camera model'));
     const manifest = JSON.parse(await readFile('.next/dev/server/server-reference-manifest.json', 'utf8'));
     const action = Object.keys(manifest.node).find(key => manifest.node[key].exportedName === 'updatePhoto');
     assert.ok(action);
@@ -80,7 +88,14 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
     assert.equal(saved.description,'Published now');
     assert.equal(saved.prices.GBP.personal,200);
     assert.deepEqual(saved.last_edited_at, firstDates.last_edited_at);
-    await assertPublished(await save(2,'published','Intentional follow-up edit','2.00'));
+    const detailEdits = Object.fromEntries(captureFields.map(([key]) => ['capture-' + key, capture[key]?.value ?? '']));
+    await assertPublished(await save(2,'published','Intentional follow-up edit','2.00', {
+      ...detailEdits, editCaptureDetails: '1', 'capture-Make': 'Edited camera maker', 'show-Make': '1',
+      editOriginalSpecs: '1', 'hide-original-format': '1',
+    }));
+    const publicPhoto = await (await fetch(`${base}/photos/photo-${id}`)).text();
+    assert.match(publicPhoto, /Edited camera maker/);
+    assert.doesNotMatch(publicPhoto, /Private camera model|private\.jpg|File format/);
     const edited = (await db.query('SELECT revision,published_at,last_edited_at FROM photos WHERE id=$1',[id])).rows[0];
     assert.equal(edited.revision,3);
     assert.deepEqual(edited.published_at, firstDates.published_at);

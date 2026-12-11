@@ -10,6 +10,8 @@ import { savePhotoDraft } from '../../lib/photo-upload';
 import { assertPhotoAssets } from '../../lib/photo-storage';
 import { previewWidths } from '../../lib/responsive-previews';
 import { storageFailureKind } from '../../lib/object-storage';
+import { captureDetailsFromForm, hiddenOriginalSpecsFromForm } from '../../lib/photo-metadata';
+import { saveDirectPhotoDraft } from '../../lib/direct-photo-upload';
 export type ActionState = { message: string; conflict?: boolean; unconfirmed?: boolean };
 function failure(error: unknown): ActionState {
   if (error instanceof InputError) return { message: error.message };
@@ -23,13 +25,18 @@ const uploadConflicts = {
 };
 const editConflict = { message: 'This photo changed since you opened it or is no longer available. Copy any edits you want to keep, then reload the editor.', conflict: true };
 export async function uploadPhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
-  await requireAdmin(true);
+  const admin = await requireAdmin(true);
   try {
     const fields = photoFields(form);
-    const file = uploadFile(form.get('photo'));
     const attemptId = form.get('attemptId');
     if (typeof attemptId !== 'string' || !isPhotoId(attemptId)) throw new InputError('Reload the upload form and try again.');
-    const outcome = await savePhotoDraft(attemptId, fields, Buffer.from(await file.arrayBuffer()));
+    const directUpload = form.get('directUploadId');
+    let outcome;
+    if (typeof directUpload === 'string') outcome = await saveDirectPhotoDraft(admin, directUpload, attemptId, fields);
+    else {
+      const file = uploadFile(form.get('photo'));
+      outcome = await savePhotoDraft(attemptId, fields, Buffer.from(await file.arrayBuffer()), undefined, file.name);
+    }
     if (outcome === 'unconfirmed') return { message: 'Could not confirm the photo was saved.', unconfirmed: true };
     if (outcome !== 'saved') return { message: uploadConflicts[outcome], conflict: true };
   } catch (error) { return failure(error); }
@@ -63,9 +70,11 @@ export async function updatePhoto(_previous: ActionState, form: FormData): Promi
     const result = await db.query(`UPDATE photos
       SET title=$2, collection=$3, description=$4, prices=$5, published=$6, featured=featured AND $6, revision=revision+1,
         published_at=CASE WHEN $6 AND NOT published THEN now() ELSE published_at END, last_edited_at=now(),
-        image_description=CASE WHEN $9 THEN $8 ELSE image_description END
+        image_description=CASE WHEN $9 THEN $8 ELSE image_description END,
+        capture_details=COALESCE($10::jsonb,capture_details), hidden_original_specs=COALESCE($11::text[],hidden_original_specs)
       WHERE id=$1 AND revision=$7 AND retired_at IS NULL`,
-      [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision), fields.imageDescription, form.has('imageDescription')]);
+      [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision),
+        fields.imageDescription, form.has('imageDescription'), captureDetailsFromForm(form), hiddenOriginalSpecsFromForm(form)]);
     if (!result.rowCount) return editConflict;
   } catch (error) { return failure(error); }
   refresh();

@@ -21,7 +21,7 @@ export function proxy(request: NextRequest) {
         status: 401, headers: { ...privateHeaders, 'WWW-Authenticate': 'Basic realm="Timurs Photography staging", charset="UTF-8"' },
       });
     }
-    if (pathname === '/admin/photos/new' && request.method === 'POST') {
+    if (request.method === 'POST' && (pathname === '/admin/photos/new' || pathname === '/admin/photos/direct-upload')) {
       const traceIds = ['cf-ray', 'rndr-id'].flatMap(name => {
         const id = request.headers.get(name);
         return id && /^[A-Za-z0-9-]{1,80}$/.test(id) ? [`${name}=${id}`] : [];

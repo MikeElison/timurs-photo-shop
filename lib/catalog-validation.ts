@@ -1,5 +1,5 @@
 import { currencies, type Currency, type Prices } from './photos';
-import { MAX_UPLOAD_BYTES } from './upload-limits';
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MIB } from './upload-limits';
 export class InputError extends Error {}
 // Test-shop floors based on Stripe's same-currency settlement minimums.
 export const MIN_SALE_PRICE: Record<Currency, number> = { GBP: 30, EUR: 50, USD: 50 };
@@ -48,7 +48,7 @@ export function parsePhotoRevision(value: FormDataEntryValue | null) {
 
 export function uploadFile(value: FormDataEntryValue | null): File {
   if (!(value instanceof File) || value.size === 0 || value.size > MAX_UPLOAD_BYTES) {
-    throw new InputError('Choose a JPEG or PNG up to 20 MiB.');
+    throw new InputError(`Choose a JPEG or PNG up to ${MAX_UPLOAD_MIB} MiB.`);
   }
   return value;
 }

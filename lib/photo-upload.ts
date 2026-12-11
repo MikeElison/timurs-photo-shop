@@ -2,7 +2,9 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { InputError, type photoFields } from './catalog-validation';
 import { db } from './db';
-import { uploadStorage } from './object-storage';
+import { uploadStorage, type StagedPhotoObject } from './object-storage';
+import type { CaptureDetails, RawFormat } from './photo-metadata';
+import { readImageDetails } from './read-photo-details';
 import { makePreview, removePhoto, storePhoto } from './photo-storage';
 import { previewSizes } from './responsive-previews';
 
@@ -23,30 +25,52 @@ function savedOutcome(attempt: NonNullable<Awaited<ReturnType<typeof findAttempt
 
 const insertDraft = (text: string, values: unknown[]) => db.query(text, values);
 
-export async function savePhotoDraft(attemptId: string, fields: DraftFields, bytes: Buffer, insert = insertDraft): Promise<DraftOutcome> {
-  const fingerprint = createHash('sha256').update(JSON.stringify(fields)).update('\0').update(bytes).digest('hex');
-  const existing = await findAttempt(attemptId);
-  if (existing) return savedOutcome(existing, fingerprint);
+type ProcessedDraft = Omit<Awaited<ReturnType<typeof makePreview>>, 'format' | 'originalWidth' | 'originalHeight'> & {
+  format: 'jpeg' | 'png' | RawFormat;
+  originalWidth: number | undefined;
+  originalHeight: number | undefined;
+  capture: CaptureDetails;
+};
 
+export function photoFingerprint(fields: DraftFields) {
+  return createHash('sha256').update(JSON.stringify(fields)).update('\0');
+}
+
+export async function prepareImageDraft(source: Buffer | string, filename: string, expected?: 'jpeg' | 'png') {
   let processed;
-  try { processed = await makePreview(bytes); }
+  try { processed = await makePreview(source); }
   catch (error) {
     if (error instanceof InputError) throw error;
     throw new InputError('Could not read this image. Use a valid, single JPEG or PNG of at most 50 megapixels.');
   }
+  if (expected && processed.format !== expected) throw new InputError('The contents do not match the image format shown in the filename.');
+  return { ...processed, capture: await readImageDetails(source, filename) };
+}
 
+export async function savePhotoDraft(attemptId: string, fields: DraftFields, bytes: Buffer, insert = insertDraft, filename = ''): Promise<DraftOutcome> {
+  return savePreparedDraft(attemptId, fields, photoFingerprint(fields).update(bytes).digest('hex'), bytes, () => prepareImageDraft(bytes, filename), insert);
+}
+
+export async function savePreparedDraft(
+  attemptId: string, fields: DraftFields, fingerprint: string, original: Buffer | StagedPhotoObject,
+  prepare: () => Promise<ProcessedDraft>, insert = insertDraft,
+): Promise<DraftOutcome> {
+  const existing = await findAttempt(attemptId);
+  if (existing) return savedOutcome(existing, fingerprint);
+
+  const processed = await prepare();
   // Concurrent submissions use separate object locations. Only the unique attempt can win the insert.
   const id = randomUUID();
   const storage = uploadStorage(id);
-  await storePhoto(id, bytes, processed.preview, storage, processed.variants);
+  await storePhoto(id, original, processed.preview, storage, processed.variants);
   let insertUncertain = false;
   try {
     const result = await insert(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage,
-      original_format,original_bytes,original_colour_profile,image_description,responsive_preview,upload_attempt_id,upload_fingerprint)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true,$15,$16) ON CONFLICT (upload_attempt_id) DO NOTHING`,
+      original_format,original_bytes,original_colour_profile,image_description,responsive_preview,upload_attempt_id,upload_fingerprint,capture_details)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true,$15,$16,$17) ON CONFLICT (upload_attempt_id) DO NOTHING`,
     [id, fields.title, fields.collection, fields.description, processed.width, processed.height, processed.originalWidth,
       processed.originalHeight, fields.prices, storage, processed.format, processed.byteLength, processed.colourProfile,
-      fields.imageDescription, attemptId, fingerprint]);
+      fields.imageDescription, attemptId, fingerprint, processed.capture]);
     if (result.rowCount) return 'saved';
   } catch { insertUncertain = true; }
 

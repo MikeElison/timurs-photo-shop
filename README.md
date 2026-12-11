@@ -42,7 +42,7 @@ Start it again with `npm run db:start`. Stopping either server preserves data.
 ## Add and publish a photo
 
 1. Open **Admin**, sign in, then choose **Add a new photo** from the header menu.
-2. Choose a JPEG or PNG (up to 20 MiB and 50 megapixels). Images too small or narrow for a readable watermark are rejected. Enter a title, collection, and description.
+2. Choose a JPEG or PNG (up to 50 MiB and 50 megapixels). Amazon S3 also supports direct RAW uploads up to 250 MiB. Images too small or narrow for a readable watermark are rejected. Enter a title, collection, and description. [Photo storage and RAW renderer setup](docs/object-storage.md)
 3. Enter the personal and commercial GBP prices. Choose **Suggest EUR/USD from GBP** to fetch dated reference rates and suggest amounts rounded to the nearest 0.50 (minimum 0.50). While that editor is open, further GBP edits update linked suggestions automatically. Editing a EUR/USD amount makes it a manual override, preserved during rate refreshes; **Use suggestion** links that field again. Existing saved prices are never recalculated just by opening the page. Suggestions must be reviewed and saved explicitly. Amounts accept a decimal point and at most two decimal places; defaults are illustrative.
 
 Rates come from [Frankfurter](https://frankfurter.dev/) and are cached for up to an hour. Requests specify today's UTC date rather than the provider's unbounded latest feed, which can already be dated tomorrow near a day boundary. Only currency codes and the requested date are sent to the service, never photos or their prices. The source date and rates are shown while editing; future-dated rates, rates older than seven days, malformed responses, and network failures leave all prices unchanged. You can always enter prices manually. Saving stores explicit integer prices, so future rate changes do not change them. On a new visit, they appear as entered prices; choose suggestions only when you want to recalculate them. Rate metadata and per-field override markers are not stored; the final amounts are.
@@ -72,7 +72,7 @@ npm run build
 npm run typecheck
 ```
 
-The tests cover exact price parsing, missing currency prices, field lengths, file identifiers, rejected image formats/dimensions, watermarking, preview resizing, metadata removal, original preservation, duplicate-ID safety, failed-write cleanup, readable watermark dimensions, and the exact 20 MiB file-size boundary.
+The tests cover exact price parsing, missing currency prices, field lengths, file identifiers, rejected image formats/dimensions, watermarking, preview resizing, metadata removal, original preservation, duplicate-ID safety, failed-write cleanup, readable watermark dimensions, and the exact 50 MiB file-size boundary.
 
 The integration and upload checks each start their own temporary PostgreSQL database and development server, then clean up. Keep PostgreSQL command-line tools on your PATH. The checks use simulated services and their own settings.
 
@@ -84,7 +84,7 @@ To check upload limits on their own, run:
 npm run test:uploads:http
 ```
 
-This regression check sends deliberately invalid requests without saving photos. It verifies complete multipart parsing at 9, 11, and 20 MiB, rejection of a file one byte above 20 MiB, and enforcement of the 21 MiB action-body limit. The proxy buffers up to 22 MiB so it does not truncate valid action requests first.
+This regression check sends deliberately invalid requests without saving photos. It verifies complete multipart parsing at 9, 21, and 50 MiB, rejection of a file one byte above 50 MiB, and enforcement of the 51 MiB action-body limit. The proxy buffers up to 52 MiB so it does not truncate valid action requests first. Direct S3 uploads send only form details to the server action.
 
 Manual checks: upload → draft → publish → open details → change currency/licence → edit prices → return to draft. Refresh to check persistence. Try an invalid file and a price such as `-1` or `12.345`. Check narrow layouts and keyboard navigation. Sample artwork must stay unpurchasable. Uploaded photos require configured Stripe test credentials.
 

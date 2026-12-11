@@ -2,7 +2,7 @@ import { previewFilename, previewSizes, previewWidths, type PreviewSize, type Pr
 import sharp from 'sharp';
 import { mkdir, writeFile, rm, readFile, open, stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { LOCAL_STORAGE, storageLocation, ObjectPhotoStore, originalType, type StorageLocation } from './object-storage';
+import { LOCAL_STORAGE, storageLocation, ObjectPhotoStore, originalType, type StorageLocation, type StagedPhotoObject } from './object-storage';
 import path from 'node:path';
 import { isPhotoId, InputError } from './catalog-validation';
 import { MIN_PREVIEW_SHORT_EDGE, MIN_PREVIEW_LONG_EDGE } from './upload-limits';
@@ -12,12 +12,21 @@ function directory(id: string) {
   if (!isPhotoId(id)) throw new InputError('Invalid photo identifier.');
   return path.join(root, id);
 }
-export async function makePreview(bytes: Buffer) {
-  const image = sharp(bytes, { limitInputPixels: 50_000_000, failOn: 'warning' });
+export async function makePreview(source: Buffer | string, raw?: { orientation: number }) {
+  let image = sharp(source, { limitInputPixels: raw ? 160_000_000 : 50_000_000, failOn: 'warning' });
   const meta = await image.metadata();
   const format = meta.format;
   if ((format !== 'jpeg' && format !== 'png') || (meta.pages ?? 1) !== 1) throw new InputError('Upload a single JPEG or PNG image.');
-  const resized = await image.rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true });
+  if (!raw || meta.orientation && meta.orientation !== 1) image = image.rotate();
+  else {
+    const orientation = raw.orientation;
+    if (orientation === 2 || orientation === 7) image = image.flop();
+    if (orientation === 4 || orientation === 5) image = image.flip();
+    if (orientation === 3) image = image.rotate(180);
+    if (orientation === 5 || orientation === 6 || orientation === 7) image = image.rotate(90);
+    if (orientation === 8) image = image.rotate(270);
+  }
+  const resized = await image.resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true });
   const { width, height } = resized.info;
   if (Math.min(width, height) < MIN_PREVIEW_SHORT_EDGE || Math.max(width, height) < MIN_PREVIEW_LONG_EDGE) {
     throw new InputError('This image is too small or narrow for a readable watermark. Its resized preview must have a short side of at least 180 pixels and a long side of at least 360 pixels.');
@@ -31,11 +40,12 @@ export async function makePreview(bytes: Buffer) {
     variants[candidate.size] = await sharp(preview).resize({ width: candidate.width }).jpeg({ quality: 78 }).toBuffer();
   }
   return { preview, variants, width, height, originalWidth: meta.autoOrient.width, originalHeight: meta.autoOrient.height,
-    format, byteLength: bytes.length, colourProfile: colourProfileName(meta.icc) };
+    format, byteLength: typeof source === 'string' ? (await stat(source)).size : source.length, colourProfile: colourProfileName(meta.icc) };
 }
-export async function storePhoto(id: string, original: Buffer, preview: Buffer, location: StorageLocation = LOCAL_STORAGE, variants: PreviewVariants = {}) {
+export async function storePhoto(id: string, original: Buffer | StagedPhotoObject, preview: Buffer, location: StorageLocation = LOCAL_STORAGE, variants: PreviewVariants = {}) {
   storageLocation(id, location);
   if (location.backend === 's3') return new ObjectPhotoStore().put(location, original, preview, variants);
+  if (!Buffer.isBuffer(original)) throw new Error('Direct uploads require private S3 storage.');
   const folder = directory(id);
   await mkdir(root, { recursive: true, mode: 0o700 });
   // Claim a new directory atomically. If it already exists, fail outside the

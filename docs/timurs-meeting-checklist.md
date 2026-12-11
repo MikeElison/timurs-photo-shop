@@ -45,7 +45,7 @@ Done when: Timurs owns the account, Michael has the intended test access, a sand
 
 - [ ] Choose an initial collection and provide titles, descriptions, categories, and any required credits.
 - [ ] Decide the actual downloadable product: high-quality JPEG only, TIFF, RAW, a ZIP bundle, or different formats for different licences. The current implementation accepts JPEG/PNG and delivers one original file.
-- [ ] Inspect typical and largest file sizes and pixel dimensions. Use these to choose the upload limit and processing approach; the present 20 MiB/50-megapixel limits are development defaults.
+- [ ] Inspect typical and largest file sizes and pixel dimensions. Check them against the JPEG and PNG limits of 50 MiB and 50 megapixels and the RAW file limit of 250 MiB. Try a RAW from each camera Timurs uses.
 - [ ] Review the buyer-facing specifications using a representative JPEG and PNG. New uploads show delivered dimensions, format, download size, aspect ratio and the embedded colour profile where available. Agree any print guidance and whether older photos need their specifications recorded.
 - [ ] Decide which location, date, camera and exposure details to publish. Review GPS, device identifiers and personal names in the files sold. The previews are stripped and the exact uploaded original is delivered, so prepare the sale files with the metadata Timurs wants buyers to receive.
 - [ ] Confirm ownership/permission to sell each photograph and identify any people, property, artwork, or other content needing a release or restrictions on commercial use.

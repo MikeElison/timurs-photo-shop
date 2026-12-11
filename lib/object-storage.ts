@@ -1,10 +1,14 @@
 import { previewFilename, previewSizes, type PreviewSize, type PreviewVariants } from './responsive-previews';
 import { randomUUID } from 'node:crypto';
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, CopyObjectCommand } from '@aws-sdk/client-s3';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { isPhotoId } from './catalog-validation';
 
 export type StorageLocation = { backend: 'local' } | { backend: 's3'; bucket: string; prefix: string };
+export type StagedPhotoObject = {
+  bucket: string; key: string; etag: string;
+  type: 'image/jpeg' | 'image/png' | 'application/octet-stream';
+};
 export const LOCAL_STORAGE: StorageLocation = { backend: 'local' };
 export function storageLocation(id: string, value: StorageLocation = LOCAL_STORAGE): StorageLocation {
   if (!isPhotoId(id)) throw new Error('Invalid photo identifier.');
@@ -20,6 +24,15 @@ export function uploadStorage(id: string): StorageLocation {
   if (backend === 'local') return storageLocation(id);
   if (backend !== 's3') throw new Error('Unknown PHOTO_STORAGE setting.');
   return storageLocation(id, { backend: 's3', bucket: process.env.S3_BUCKET ?? '', prefix: `photos/${id}/${randomUUID()}` });
+}
+
+export function directPhotoUploadsEnabled() {
+  if (process.env.PHOTO_STORAGE !== 's3') return false;
+  const endpoint = process.env.S3_ENDPOINT;
+  if (!endpoint) return true;
+  const hostname = URL.parse(endpoint)?.hostname;
+  return !!hostname && (hostname.endsWith('.amazonaws.com') || hostname.endsWith('.amazonaws.com.cn')
+    || hostname === 'localhost' || hostname === '127.0.0.1');
 }
 let cached: { identity: string; client: S3Client } | undefined;
 const storageTimeoutMs = 30_000;
@@ -67,7 +80,7 @@ export class ObjectPhotoStore {
     }
   }
 
-  async put(location: Extract<StorageLocation, { backend: 's3' }>, original: Buffer, preview: Buffer, variants: PreviewVariants = {}) {
+  async put(location: Extract<StorageLocation, { backend: 's3' }>, original: Buffer | StagedPhotoObject, preview: Buffer, variants: PreviewVariants = {}) {
     // Every upload owns a unique prefix and cleans up only its completed writes.
     const written: string[] = [];
     const put = async (name: string, bytes: Buffer, type: string) => {
@@ -79,7 +92,16 @@ export class ObjectPhotoStore {
       written.push(key);
     };
     try {
-      await put('original', original, originalType(original));
+      if (Buffer.isBuffer(original)) await put('original', original, originalType(original));
+      else {
+        const key = location.prefix + '/original';
+        await this.withinDeadline(abortSignal => this.client.send(new CopyObjectCommand({
+          Bucket: location.bucket, Key: key, CopySource: original.bucket + '/' + original.key,
+          CopySourceIfMatch: original.etag, MetadataDirective: 'REPLACE',
+          ContentType: original.type, CacheControl: 'private, no-store',
+        }), { abortSignal }));
+        written.push(key);
+      }
       await put(previewFilename(), preview, 'image/jpeg');
       for (const size of previewSizes) {
         const bytes = variants[size];
@@ -120,7 +142,9 @@ export class ObjectPhotoStore {
       Bucket: location.bucket, Key: `${location.prefix}/original`,
     }), { abortSignal }));
     if (!result.Body) throw new Error('Original unavailable.');
-    return { body: result.Body.transformToWebStream(), size: result.ContentLength, type: result.ContentType === 'image/png' ? 'image/png' : 'image/jpeg' };
+    const type = result.ContentType === 'application/octet-stream' ? result.ContentType :
+      result.ContentType === 'image/png' ? 'image/png' : 'image/jpeg';
+    return { body: result.Body.transformToWebStream(), size: result.ContentLength, type };
   }
 }
 export function storageFailureKind(error: unknown) {

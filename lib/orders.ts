@@ -65,7 +65,7 @@ export async function issueDownload(token: unknown) {
 }
 export async function downloadEntitlement(token: unknown) {
   if(!validToken(token)) return undefined;
-  const result=await db.query(`SELECT o.id,o.photo_id,p.storage FROM download_tokens d JOIN orders o ON o.id=d.order_id
+  const result=await db.query(`SELECT o.id,o.photo_id,p.storage,p.original_format FROM download_tokens d JOIN orders o ON o.id=d.order_id
     JOIN photos p ON p.id=o.photo_id WHERE d.token_hash=$1 AND d.expires_at>now() AND o.status='paid' AND p.retired_at IS NULL`, [hashToken(token)]);
   return result.rows[0];
 }

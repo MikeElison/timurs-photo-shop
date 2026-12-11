@@ -6,7 +6,7 @@ import LicencePicker from '../../../components/LicencePicker';
 import { findPhoto } from '../../../lib/catalog';
 import { currentCustomer } from '../../../lib/customer-context';
 import { isShopRuntime } from '../../../lib/security';
-import { aspectRatio, downloadSize } from '../../../lib/photos';
+import { captureFields, originalSpecs } from '../../../lib/photo-metadata';
 import { stripeConfigured } from '../../../lib/stripe';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,6 @@ export default async function PhotoPage({ params }: PhotoPageProps) {
   const photo = await findPhoto(slug);
   if (!photo) notFound();
   const customer = photo.sample ? undefined : await currentCustomer();
-  const dimensions = photo.originalDimensions ?? photo;
 
   return <div className="photo-page">
     <Link className="collection-return" href="/"><span aria-hidden="true">← </span>Back to the collection</Link>
@@ -43,15 +42,17 @@ export default async function PhotoPage({ params }: PhotoPageProps) {
       </figure>
       <div className="photo-sale">
         <dl className="photo-specification">
-          <div>
-            <dt>{photo.originalDimensions ? 'Original dimensions' : 'Preview dimensions'}</dt>
-            <dd>{pixels.format(dimensions.width)} × {pixels.format(dimensions.height)} px</dd>
-          </div>
+          {!photo.originalDimensions && !photo.originalFormat && <div>
+            <dt>Preview dimensions</dt>
+            <dd>{pixels.format(photo.width)} × {pixels.format(photo.height)} px</dd>
+          </div>}
+          {originalSpecs(photo).filter(({ key }) => !photo.hiddenOriginalSpecs?.includes(key))
+            .map(({ key, label, value }) => <div key={key}><dt>{label}</dt><dd>{value}</dd></div>)}
           {!photo.sample && <div><dt>Delivery</dt><dd>Digital download</dd></div>}
-          {photo.originalFormat && <div><dt>File format</dt><dd>{photo.originalFormat.toUpperCase()}</dd></div>}
-          {photo.originalBytes && <div><dt>Download size</dt><dd>{downloadSize(photo.originalBytes)}</dd></div>}
-          {photo.originalDimensions && <div><dt>Aspect ratio</dt><dd>{aspectRatio(photo.originalDimensions)}</dd></div>}
-          {photo.originalColourProfile && <div><dt>Colour profile</dt><dd>{photo.originalColourProfile}</dd></div>}
+          {captureFields.map(([key, label]) => {
+            const detail = photo.captureDetails?.[key];
+            return detail?.visible && <div key={key}><dt>{label}</dt><dd>{detail.value}</dd></div>;
+          })}
         </dl>
         <LicencePicker verifiedEmail={customer?.email} prices={photo.prices} sample={photo.sample}
           photoId={photo.sample ? undefined : photo.slug.slice(6)} checkoutEnabled={isShopRuntime() && stripeConfigured()} />

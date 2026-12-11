@@ -10,22 +10,24 @@ export type CataloguePhoto = Photo & {
   id: string; published: boolean; featured: boolean; storage: StorageLocation; revision: number;
   publishedAt: Date | null; lastEditedAt: Date | null;
 };
-type Row = Omit<CataloguePhoto, 'slug' | 'preview' | 'sample' | 'originalDimensions' | 'originalFormat' | 'originalBytes' | 'originalColourProfile' | 'imageDescription' | 'responsivePreview' | 'publishedAt' | 'lastEditedAt'> & {
+type Row = Omit<CataloguePhoto, 'slug' | 'preview' | 'sample' | 'originalDimensions' | 'originalFormat' | 'originalBytes' | 'originalColourProfile' | 'imageDescription' | 'responsivePreview' | 'publishedAt' | 'lastEditedAt' | 'captureDetails' | 'hiddenOriginalSpecs'> & {
   published_at: Date | null; last_edited_at: Date | null;
   image_description: string | null; responsive_preview: boolean;
   original_width: number | null; original_height: number | null;
   original_format: Photo['originalFormat'] | null; original_bytes: number | null; original_colour_profile: string | null;
+  capture_details: Photo['captureDetails']; hidden_original_specs: Photo['hiddenOriginalSpecs'];
 };
 const photoColumns = `id,title,collection,description,width,height,prices,published,storage,revision,featured,published_at,last_edited_at,
   original_width,original_height,original_format,original_bytes,original_colour_profile,image_description,responsive_preview`;
 function fromRow(row: Row): CataloguePhoto {
   const { original_width: originalWidth, original_height: originalHeight, original_format, original_bytes, original_colour_profile,
-    image_description, responsive_preview, published_at, last_edited_at, ...photo } = row;
+    image_description, responsive_preview, published_at, last_edited_at, capture_details, hidden_original_specs, ...photo } = row;
   const originalDimensions = originalWidth && originalHeight ? { width: originalWidth, height: originalHeight } : undefined;
   return { ...photo, slug: `photo-${photo.id}`, preview: `/previews/${photo.id}`, sample: false, originalDimensions,
     originalFormat: original_format ?? undefined, originalBytes: original_bytes ?? undefined,
     originalColourProfile: original_colour_profile ?? undefined, imageDescription: image_description ?? undefined,
-    responsivePreview: responsive_preview, publishedAt: published_at, lastEditedAt: last_edited_at };
+    responsivePreview: responsive_preview, publishedAt: published_at, lastEditedAt: last_edited_at,
+    captureDetails: capture_details, hiddenOriginalSpecs: hidden_original_specs };
 }
 export const samplePhotos: Photo[] = photos.map(photo => ({ ...photo, preview: `/previews/${photo.slug}.svg`, sample: true, width: 800, height: 1000, prices }));
 function catalogueEnabled() {
@@ -55,7 +57,11 @@ export async function galleryPhotos(page = 1) {
 }
 export async function findUploaded(id: string, publishedOnly = true): Promise<CataloguePhoto | undefined> {
   if (!isPhotoId(id) || !catalogueEnabled()) return undefined;
-  const result = await db.query<Row>(`SELECT ${photoColumns} FROM photos WHERE id = $1 AND retired_at IS NULL AND ($2::boolean = false OR published = true)`, [id, publishedOnly]);
+  const result = await db.query<Row>(`SELECT ${photoColumns},hidden_original_specs,
+    CASE WHEN $2 THEN (
+      SELECT jsonb_object_agg(key,value) FROM jsonb_each(capture_details) WHERE value->'visible' = 'true'::jsonb
+    ) ELSE capture_details END AS capture_details
+    FROM photos WHERE id = $1 AND retired_at IS NULL AND ($2::boolean = false OR published = true)`, [id, publishedOnly]);
   return result.rows[0] ? fromRow(result.rows[0]) : undefined;
 }
 type PreviewPhoto = Pick<CataloguePhoto, 'width' | 'height' | 'published' | 'storage' | 'responsivePreview'>;

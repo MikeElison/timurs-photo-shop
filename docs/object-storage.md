@@ -6,9 +6,9 @@ The app supports local files and private S3-compatible object storage. This mile
 
 New uploads use `PHOTO_STORAGE=local` by default, or `s3` when configured. PostgreSQL records each photo's backend and, for S3, its bucket and unique object prefix. Migration 005 marks existing photos as local. Changing the new-upload setting does not move existing photos or break local access. Test fixtures explicitly use local files unless testing S3.
 
-The server processes the original once, generates its watermarked preview, and uploads both files. Original bytes and metadata remain unchanged; generated previews are resized and stripped of original metadata. Both objects are private. Public gallery requests receive only the preview through the app, after checking publication; draft previews require administrator sign-in. A valid paid purchase and unexpired download token are required before streaming an original through the app. No public bucket URL, browser storage credentials, or presigned storage URL is exposed. Returning a photo to draft hides its preview while preserving paid download access.
+On Amazon S3, the administrator's browser sends JPEG, PNG and RAW originals to a temporary private S3 key with a short-lived upload form for that key. The server reads the metadata, makes the watermarked JPEG and copies the exact original into the permanent photo prefix. Both original and preview objects are private. The public gallery receives only the preview through the app, after checking publication. Draft previews require administrator sign-in. A valid paid purchase and unexpired download token are required before streaming an original through the app. Returning a photo to draft hides its preview while preserving paid download access.
 
-This choice keeps the existing revocation and publication checks effective for every request. It also means image/download traffic passes through the future application host, whose bandwidth and streaming limits must be considered when choosing hosting. Originals stream rather than being fully buffered for every download. Upload/image processing still uses the existing 20 MiB/50 MP limits.
+Previews are resized and stripped of source metadata. Originals keep their exact bytes and metadata. Image and download traffic goes through the application host. The server streams an original download without holding the file in memory. JPEG and PNG have a 50 MiB and 50-megapixel limit. Supported RAW files have a 250 MiB limit. The shop uses a usable embedded JPEG when available, then tries the RAW renderer if needed. The renderer runs one conversion at a time per web process and accepts up to 80 megapixels of sensor data. Both methods can look different from the RAW in editing software.
 
 ## Amazon S3 development setup
 
@@ -17,7 +17,7 @@ Use Michael's development AWS account now. Timurs should own the production acco
 1. Create a separate **general-purpose S3 bucket** with a globally unique development name, for example `timurs-shop-dev-YOUR-SUFFIX`. Choose a region and record its actual code, such as `eu-west-2` for London.
 2. Keep **all four Block Public Access settings enabled** at both account and bucket level. Keep **Object Ownership: Bucket owner enforced**, with ACLs disabled. Do not add a public bucket policy, website hosting, public access point, or CDN. Keep server-side encryption enabled. Versioning and tested independent backups are recommended before real assets or launch; versioning can increase costs and is not a complete backup plan.
 3. Create a separate application IAM identity with programmatic access, or have your AWS administrator supply one. Do not use root-user keys or administrator credentials. For this local setup the app uses an access-key pair from `.env.local`.
-4. Give that identity `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` only on the development bucket's `photos/*` objects. `GetObject` also covers checking an object's existence with HEAD. The app does not need bucket creation, public-access configuration, ACL changes, or account-wide bucket listing. If using customer-managed KMS encryption, separately arrange the required key permissions; the simpler initial setup is S3-managed encryption.
+4. Give that identity `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` only on the development bucket's `photos/*` and `raw-incoming/*` objects. `GetObject` also covers checking an object's existence with HEAD. The app does not need bucket creation, public-access configuration, ACL changes, or account-wide bucket listing. If using customer-managed KMS encryption, separately arrange the required key permissions; the simpler initial setup is S3-managed encryption.
 
 Example IAM policy (replace the bucket name; have the AWS account owner apply it):
 
@@ -27,7 +27,10 @@ Example IAM policy (replace the bucket name; have the AWS account owner apply it
   "Statement": [{
     "Effect": "Allow",
     "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-    "Resource": "arn:aws:s3:::YOUR-DEVELOPMENT-BUCKET/photos/*"
+    "Resource": [
+      "arn:aws:s3:::YOUR-DEVELOPMENT-BUCKET/photos/*",
+      "arn:aws:s3:::YOUR-DEVELOPMENT-BUCKET/raw-incoming/*"
+    ]
   }]
 }
 ```
@@ -47,6 +50,35 @@ For Amazon S3, leave `S3_ENDPOINT` unset. Keep all keys out of chat/Git; never p
 Temporary AWS credentials are supported: also set `S3_SESSION_TOKEN` to their session token, and refresh all three credential values together when they expire. Leave this setting unset for a long-lived IAM access-key pair. Production should use the eventual hosting platform's approved credential/role mechanism.
 
 Cloudflare R2 can also be used: set `S3_ENDPOINT=https://ACCOUNT_ID.r2.cloudflarestorage.com`, `S3_REGION=auto`, and bucket-scoped Object Read & Write credentials. Disable both public `r2.dev` access and public custom domains. Other S3-compatible providers must support conditional PUT, GET, HEAD and DELETE. Remote endpoints require HTTPS; HTTP is permitted only for loopback test endpoints.
+
+## Enable direct photo uploads on Amazon S3
+
+1. Apply migration 018 through the normal database migration command. Keep Perl available on the web service so it can run the bundled ExifTool on Linux or macOS.
+2. In the bucket's **Permissions → Cross-origin resource sharing (CORS)**, allow `POST` from the shop's exact `APP_URL` origin. For example, use `https://staging.michaelelison.uk` for staging. Add `http://127.0.0.1:3000` only to a development bucket when testing locally. The example below is for staging and can be merged into existing rules. Keep Block Public Access enabled. CORS lets the browser use the signed upload and does not grant access to the bucket.
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://staging.michaelelison.uk"],
+    "AllowedMethods": ["POST"]
+  }
+]
+```
+
+3. Under **Management → Lifecycle rules**, expire objects under the prefix `raw-incoming/` after one day. For a versioned bucket, also expire noncurrent versions of that prefix and clean up expired delete markers. Keep the rule scoped to that prefix. The app normally clears the temporary upload after saving the draft. This rule covers abandoned and failed uploads.
+4. Upload a representative RAW from Timurs’s camera and a JPEG or PNG over 20 MiB. Review **Original file and camera details**, publish and confirm the gallery previews are watermarked. Complete a sandbox RAW purchase and verify the downloaded file has the same extension and SHA-256 as the upload. Check that unsigned S3 reads are denied.
+
+Direct uploads use Amazon S3 form uploads and conditional server-side copies. JPEG and PNG retain the regular upload path for local storage and other configured providers. [Amazon S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManageCorsUsing.html), [Amazon S3 POST policy](https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-HTTPPOSTConstructPolicy.html)
+
+## Install the RAW preview renderer
+
+Use Python 3.11 or newer. In the **Render web service** build command, run `npm run raw:setup` before `npm run build`. For example, use:
+
+```sh
+npm ci && npm run raw:setup && npm run build
+```
+
+For local RAW testing with S3, run `npm run raw:setup` once before starting the app. The command installs the renderer in the project's ignored `.raw-preview-packages` directory. If you already have the pinned dependencies installed in a separate Python environment, set `RAW_PREVIEW_PYTHON` to that environment's Python executable. The renderer is only used when the app finds no usable embedded JPEG. [RawPy documentation](https://github.com/letmaik/rawpy)
 
 ## Verify before relying on the bucket
 

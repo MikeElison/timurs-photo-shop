@@ -40,19 +40,19 @@ async function request(size) {
   });
   return { status: response.status, body: await response.text() };
 }
-for (const mib of [9, 11, 20]) {
+for (const mib of [9, 21, 50]) {
   const result = await request(mib * 1024 * 1024);
   assert.equal(result.status, 200, `${mib} MiB should reach application validation`);
   assert.ok(result.body.includes('Could not read this image.'), `${mib} MiB multipart body was not parsed completely`);
   console.log(`PASS ${mib} MiB: complete multipart parsing, rejected for deliberately invalid image data`);
 }
-const tooLarge = await request(20 * 1024 * 1024 + 1);
+const tooLarge = await request(50 * 1024 * 1024 + 1);
 assert.equal(tooLarge.status, 200);
-assert.ok(tooLarge.body.includes('Choose a JPEG or PNG up to 20 MiB.'), `The per-file limit must reject 20 MiB + 1 byte: ${tooLarge.body.slice(0, 1200)}`);
-console.log('PASS 20 MiB + 1 byte: rejected by application file-size validation');
-const oversizedBody = await request(21.5 * 1024 * 1024);
+assert.ok(tooLarge.body.includes('Choose a JPEG or PNG up to 50 MiB.'), `The per-file limit must reject 50 MiB + 1 byte: ${tooLarge.body.slice(0, 1200)}`);
+console.log('PASS 50 MiB + 1 byte: rejected by application file-size validation');
+const oversizedBody = await request(51.5 * 1024 * 1024);
 assert.ok(oversizedBody.status >= 400);
 assert.ok(/Body exceeded|body.*limit|too large/i.test(oversizedBody.body), 'Oversized action body must be rejected before multipart truncation');
-console.log('PASS 21.5 MiB: rejected by the action body limit');
+console.log('PASS 51.5 MiB: rejected by the action body limit');
 
 } finally { await db.query('DELETE FROM administrators WHERE email=$1', [email]); await db.end(); }

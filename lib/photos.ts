@@ -1,10 +1,13 @@
+import type { CaptureDetails, OriginalSpec, RawFormat } from './photo-metadata';
+
 export type Currency = 'GBP' | 'EUR' | 'USD';
 export type Prices = Record<Currency, { personal: number; commercial: number }>;
 export type Photo = {
   slug: string; title: string; collection: string; description: string; preview: string; sample: boolean;
   width: number; height: number; originalDimensions?: { width: number; height: number }; prices: Prices;
   imageDescription?: string; responsivePreview?: boolean;
-  originalFormat?: 'jpeg' | 'png'; originalBytes?: number; originalColourProfile?: string;
+  originalFormat?: 'jpeg' | 'png' | RawFormat; originalBytes?: number; originalColourProfile?: string;
+  captureDetails?: CaptureDetails; hiddenOriginalSpecs?: OriginalSpec[];
 };
 
 const decimalSize = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
