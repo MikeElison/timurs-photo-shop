@@ -12,14 +12,15 @@ type DraftFields = ReturnType<typeof photoFields>;
 type DraftOutcome = 'saved' | 'different' | 'retired' | 'unconfirmed';
 
 async function findAttempt(attemptId: string) {
-  const result = await db.query<{ id: string; upload_fingerprint: string; retired_at: Date | null }>(
-    'SELECT id,upload_fingerprint,retired_at FROM photos WHERE upload_attempt_id=$1', [attemptId],
+  const result = await db.query<{ id: string | null; upload_fingerprint: string | null; retired: boolean }>(
+    `SELECT id,upload_fingerprint,retired_at IS NOT NULL AS retired FROM photos WHERE upload_attempt_id=$1
+     UNION ALL SELECT NULL,NULL,true FROM deleted_photo_upload_attempts WHERE attempt_id=$1`, [attemptId],
   );
   return result.rows[0];
 }
 
 function savedOutcome(attempt: NonNullable<Awaited<ReturnType<typeof findAttempt>>>, fingerprint: string): DraftOutcome {
-  if (attempt.retired_at) return 'retired';
+  if (attempt.retired) return 'retired';
   return attempt.upload_fingerprint === fingerprint ? 'saved' : 'different';
 }
 
@@ -67,7 +68,9 @@ export async function savePreparedDraft(
   try {
     const result = await insert(`INSERT INTO photos(id,title,collection,description,width,height,original_width,original_height,prices,storage,
       original_format,original_bytes,original_colour_profile,image_description,responsive_preview,upload_attempt_id,upload_fingerprint,capture_details)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true,$15,$16,$17) ON CONFLICT (upload_attempt_id) DO NOTHING`,
+      SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true,$15,$16,$17
+      WHERE NOT EXISTS (SELECT 1 FROM deleted_photo_upload_attempts WHERE attempt_id=$15)
+      ON CONFLICT (upload_attempt_id) DO NOTHING`,
     [id, fields.title, fields.collection, fields.description, processed.width, processed.height, processed.originalWidth,
       processed.originalHeight, fields.prices, storage, processed.format, processed.byteLength, processed.colourProfile,
       fields.imageDescription, attemptId, fingerprint, processed.capture]);

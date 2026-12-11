@@ -1,6 +1,7 @@
 import { previewFilename, previewSizes, type PreviewSize, type PreviewVariants } from './responsive-previews';
 import { randomUUID } from 'node:crypto';
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, CopyObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, CopyObjectCommand,
+  GetBucketVersioningCommand, ListObjectVersionsCommand, DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { isPhotoId } from './catalog-validation';
 
@@ -9,6 +10,7 @@ export type StagedPhotoObject = {
   bucket: string; key: string; etag: string;
   type: 'image/jpeg' | 'image/png' | 'application/octet-stream';
 };
+type PhotoObjectVersion = { Key: string; VersionId: string };
 export const LOCAL_STORAGE: StorageLocation = { backend: 'local' };
 export function storageLocation(id: string, value: StorageLocation = LOCAL_STORAGE): StorageLocation {
   if (!isPhotoId(id)) throw new Error('Invalid photo identifier.');
@@ -115,6 +117,40 @@ export class ObjectPhotoStore {
   async remove(location: Extract<StorageLocation, { backend: 's3' }>, sizes: readonly PreviewSize[] = []) {
     const names = ['original', previewFilename(), ...sizes.map(previewFilename)];
     await Promise.all(names.map(name => this.delete(location.bucket, `${location.prefix}/${name}`)));
+  }
+  async versionsForRemoval(location: Extract<StorageLocation, { backend: 's3' }>): Promise<PhotoObjectVersion[] | null> {
+    const bucket = location.bucket;
+    const versioning = await this.withinDeadline(abortSignal => this.client.send(new GetBucketVersioningCommand({ Bucket: bucket }), { abortSignal }));
+    if (!versioning.Status) return null;
+    const prefix = location.prefix + '/';
+    const versions: PhotoObjectVersion[] = [];
+    let keyMarker: string | undefined, versionMarker: string | undefined;
+    for (;;) {
+      const page = await this.withinDeadline(abortSignal => this.client.send(new ListObjectVersionsCommand({
+        Bucket: bucket, Prefix: prefix, KeyMarker: keyMarker, VersionIdMarker: versionMarker,
+      }), { abortSignal }));
+      for (const { Key, VersionId } of [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]) {
+        if (Key?.startsWith(prefix) && VersionId) versions.push({ Key, VersionId });
+      }
+      if (!page.IsTruncated) return versions;
+      if (!page.NextKeyMarker || (page.NextKeyMarker === keyMarker && page.NextVersionIdMarker === versionMarker)) {
+        throw new Error('Could not list all versions of the photo.');
+      }
+      keyMarker = page.NextKeyMarker;
+      versionMarker = page.NextVersionIdMarker;
+    }
+  }
+  async removeVersions(location: Extract<StorageLocation, { backend: 's3' }>, versions: readonly PhotoObjectVersion[]) {
+    for (let first = 0; first < versions.length; first += 1000) {
+      const objects = versions.slice(first, first + 1000);
+      if (objects.some(({ Key }) => !Key.startsWith(location.prefix + '/'))) throw new Error('Object is outside the photo prefix.');
+      const result = await this.withinDeadline(abortSignal => this.client.send(new DeleteObjectsCommand({
+        Bucket: location.bucket, Delete: { Objects: objects, Quiet: true },
+      }), { abortSignal }));
+      if (result.Errors?.some(({ Code }) => Code !== 'NoSuchKey' && Code !== 'NoSuchVersion')) {
+        throw new Error('Some object versions could not be deleted.');
+      }
+    }
   }
   private delete(bucket: string, key: string) {
     return this.withinDeadline(abortSignal => this.client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), { abortSignal }));

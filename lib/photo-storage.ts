@@ -65,6 +65,13 @@ export async function removePhoto(id: string, location: StorageLocation = LOCAL_
   if (location.backend === 's3') return new ObjectPhotoStore().remove(location, sizes);
   await rm(directory(id), { recursive: true, force: true });
 }
+export async function planPermanentPhotoRemoval(id: string, location: StorageLocation, sizes: readonly PreviewSize[]) {
+  storageLocation(id, location);
+  if (location.backend === 'local') return () => removePhoto(id, location, sizes);
+  const store = new ObjectPhotoStore();
+  const versions = await store.versionsForRemoval(location);
+  return () => versions ? store.removeVersions(location, versions) : store.remove(location, sizes);
+}
 export async function readPreview(id: string, location: StorageLocation = LOCAL_STORAGE, size?: PreviewSize) {
   storageLocation(id, location);
   if (location.backend === 's3') return new ObjectPhotoStore().preview(location, size);

@@ -5,6 +5,7 @@ import { mailAttentionCount, mailNeedsAttention, retryableMail } from '../../../
 import { isStagingRuntime } from '../../../lib/security';
 import { pageOf, parsePage } from '../../../lib/pagination';
 import Pagination from '../../../components/Pagination';
+import { buyerLabelFilter, buyerLabels } from '../../../lib/buyer-labels';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Private test email outbox | Timurs', referrer: 'strict-origin' as const };
@@ -36,10 +37,12 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
   const page = parsePage(params.page), size = 25;
   const [attention, result] = await Promise.all([
     mailAttentionCount(),
-    db.query(`SELECT id,recipient,subject,body,created_at,delivered_at,transport,attempts,next_attempt_at,
+    db.query(`SELECT email_outbox.id,recipient,subject,body,email_outbox.created_at,delivered_at,transport,attempts,next_attempt_at,
       failed_at,failure_code,lease_until>now() AS processing, (${mailNeedsAttention}) AS needs_attention,
-      receipt_pdf IS NOT NULL AS has_receipt, (${retryableMail}) AS can_retry
-      FROM email_outbox ORDER BY needs_attention DESC, coalesce(warning_dismissed_at, created_at) DESC,id LIMIT $1 OFFSET $2`,
+      receipt_pdf IS NOT NULL AS has_receipt, (${retryableMail}) AS can_retry, buyer.buyer_label, receipt_order_id,
+      buyer.archived_at IS NOT NULL AS order_archived
+      FROM email_outbox LEFT JOIN orders buyer ON buyer.id=receipt_order_id
+      ORDER BY needs_attention DESC, coalesce(warning_dismissed_at, email_outbox.created_at) DESC,email_outbox.id LIMIT $1 OFFSET $2`,
     [size + 1, (page - 1) * size]),
   ]);
   const messages = pageOf(result.rows, page, size);
@@ -64,6 +67,7 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
         ? message.transport === 'local' ? (isStagingRuntime() ? 'Saved in test outbox' : 'Saved locally') : 'Accepted by email provider'
         : message.processing ? 'Sending' : message.attempts ? 'Waiting for retry' : 'Queued';
       const canRetry = failed && message.can_retry && (message.transport === 'local' || process.env.MAIL_TRANSPORT === 'resend');
+      const buyer = buyerLabelFilter(message.buyer_label);
       return <article className={`catalogue-message${message.needs_attention ? ' mail-attention' : ''}`} key={message.id}>
         <h2>{message.subject}</h2>
         <p><strong>{state}</strong> · {message.attempts} {message.attempts === 1 ? 'attempt' : 'attempts'}</p>
@@ -78,6 +82,10 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
           </form>}
         </div>}
         <p>To {message.recipient} · {message.created_at.toISOString()}</p>
+        {message.receipt_order_id && <p>
+          {!message.order_archived && <><Link href={`/admin/orders?q=${message.receipt_order_id}`}>View order</Link>{' · '}</>}
+          Buyer type: {buyer ? buyerLabels[buyer] : 'Not recorded'}
+        </p>}
         {state === 'Waiting for retry' && <p>Next attempt after <time dateTime={message.next_attempt_at.toISOString()}>{message.next_attempt_at.toUTCString()}</time></p>}
         {message.failure_code && <p>{failureMessages[message.failure_code] ?? 'Email delivery needs checking.'}</p>}
         {message.has_receipt && <p><a href={`/admin/mail/receipt/${message.id}`}>Download PDF receipt</a></p>}

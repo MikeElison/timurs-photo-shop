@@ -101,6 +101,12 @@ Then test the real app:
 
 Automated tests use the real S3 SDK against a disposable local HTTP simulator. They cover signed API requests, denied anonymous access in the simulator, exact original bytes, distinct upload prefixes, duplicate-write preservation, partial failure cleanup, streamed paid downloads, expired/unpaid access, recorded buckets, and simultaneous local/S3 storage. They do not establish AWS IAM policy correctness or prove that an actual AWS bucket is private. Real AWS verification remains required after configuration.
 
+## Permanent deletion of unsold photos
+
+The administrator can delete eligible drafts after confirming the operation. A confirmed sale or an unresolved checkout blocks deletion. The app removes the private original and preview files. On a versioned bucket it removes all versions and delete markers within the selected photo's storage prefix. An interrupted deletion leaves a retry under **Your collection → Incomplete photo deletions**.
+
+The web service's S3 identity needs `s3:GetBucketVersioning` on the shop bucket. If bucket versioning is enabled or suspended, also grant `s3:ListBucketVersions` on that bucket with an `s3:prefix` condition of `photos/*`, and `s3:DeleteObjectVersion` on the bucket's `photos/*` object ARN. Keep the ordinary `s3:DeleteObject` permission for unversioned objects. The same permissions apply to the separate test reset command. [S3 operation permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)
+
 ## Existing files, failures and handover
 
 No automatic migration or deletion of existing originals occurs. Keeping existing photos local is useful during development. Before deployment, a developer must copy each local original/preview to private object storage, verify bytes/checksums, then update its recorded storage location. Keep the local sources/backups until verification is complete. A cross-account move to Timurs's bucket also needs a verified copy and database location updates; changing credentials alone does not move files. Paid orders reference the photo ID, so keeping IDs and migrating their locations preserves purchase relationships.

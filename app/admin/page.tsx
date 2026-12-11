@@ -9,6 +9,7 @@ import CollectionSelect from '../../components/CollectionSelect';
 import Pagination from '../../components/Pagination';
 import { ADMIN_PHOTO_PAGE_SIZE, parsePage } from '../../lib/pagination';
 import { isStagingRuntime } from '../../lib/security';
+import { pendingPhotoDeletions } from '../../lib/photo-deletion';
 export const metadata: Metadata = { title: 'Photo administration | Timurs' };
 export const dynamic = 'force-dynamic';
 const ukTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
@@ -18,7 +19,7 @@ function PhotoTime({ date }: { date: Date | null }) {
 }
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{
-  page?: string; lead?: string; unpublish?: string; saved?: string; q?: string; visibility?: string; sort?: string; direction?: string;
+  page?: string; lead?: string; unpublish?: string; saved?: string; deletion?: string; q?: string; visibility?: string; sort?: string; direction?: string;
 }> }) {
   await requireAdmin();
   const staging = isStagingRuntime();
@@ -27,14 +28,16 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const filters = collectionFilters(params.q, params.visibility, params.sort, params.direction);
   const view = collectionView(params);
   const hasFilters = Object.keys(filters).length > 0;
-  let result, leadPhoto;
+  let result, leadPhoto, pendingDeletions;
   try {
-    const [listing, published] = await Promise.all([
+    const [listing, published, pending] = await Promise.all([
       listUploaded(false, page, ADMIN_PHOTO_PAGE_SIZE, filters),
       listUploaded(true, 1, 1),
+      pendingPhotoDeletions(),
     ]);
     result = listing;
     leadPhoto = published.items[0];
+    pendingDeletions = pending;
   }
   catch { return <section className="intro"><h1>Photo database unavailable</h1><p>{staging ? 'Check the staging database connection and migrations.' : <>Run <code>npm run db:start</code> in the project terminal, then reload this page.</>}</p></section>; }
   const count = result.items.length;
@@ -51,6 +54,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     {params.saved === 'upload' && <p className="success" role="status">Photo uploaded and saved as a draft.</p>}
     {params.saved === 'published' && <p className="success" role="status">Saved and published to the gallery.</p>}
     {params.saved === 'draft' && <p className="success" role="status">Changes saved. The photo is a draft.</p>}
+    {params.deletion === 'done' && <p className="success" role="status">Photo and its files permanently deleted.</p>}
+    {pendingDeletions.length > 0 && <section className="mail-attention" aria-label="Incomplete photo deletions">
+      <h2>Incomplete photo deletions</h2>
+      <ul>{pendingDeletions.map(photo => <li key={photo.id}>
+        <Link href={collectionHref(`/admin/photos/${photo.id}/delete`, view)}>Finish deleting {photo.title}</Link>
+      </li>)}</ul>
+    </section>}
     <p>Choose <strong>Use as lead photo</strong> on a published photo to keep it at the top of the storefront.</p>
     <p>Choose <strong>Unpublish photo</strong> to return it to draft. Customers who already bought it can still download it.</p>
     {params.lead === 'set' && <p role="status">Lead photo set.</p>}

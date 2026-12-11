@@ -114,6 +114,9 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
 .admin-photo-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; }
 .admin-photo-editor img { width: 100%; height: auto; }
 .admin-photo-editor .photo-form { margin-top: 0; min-width: 0; }
+.photo-deletion label { display: block; margin: 20px 0; }
+.photo-deletion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.delete-photo-button { width: auto; background: #823a24; color: #fff; cursor: pointer; }
 .original-photo-details { border: 1px solid var(--input-border); padding: 14px; margin-bottom: 20px; }
 .original-photo-details summary { cursor: pointer; font-weight: 600; }
 .original-photo-details p { font-size: 13px; line-height: 1.5; }
