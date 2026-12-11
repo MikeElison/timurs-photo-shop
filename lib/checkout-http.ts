@@ -60,25 +60,35 @@ function definitiveCreationRejection(error: unknown) {
     ['parameter_missing', 'parameter_unknown', 'parameter_invalid_empty', 'amount_too_small'].includes(error.code ?? '');
 }
 
-async function createCheckout(stripe: Stripe, orderId: string, firstAttempt: boolean, params: Stripe.Checkout.SessionCreateParams) {
+async function createCheckout(stripe: Stripe, orderId: string, trackOutcome: boolean, params: Stripe.Checkout.SessionCreateParams) {
   const key = `checkout:${orderId}`;
   let requests = 0;
   const countRequest = (event: Stripe.RequestEvent) => { if (event.idempotency_key === key) requests++; };
   // stripe-node can retry a request internally after a connection failure. A
   // rejection on the second wire request cannot rule out that first request.
-  if (firstAttempt) stripe.on('request', countRequest);
+  if (trackOutcome) stripe.on('request', countRequest);
   try {
     return await stripe.checkout.sessions.create(params, { idempotencyKey: key });
   } catch (error) {
-    if (firstAttempt && requests === 1 && definitiveCreationRejection(error)) {
-      const closed = await db.query(`UPDATE orders SET status='expired', checkout_rejected=true, payment_checked_at=now(),
-        payment_issue=NULL, payment_check_after=NULL, payment_check_token=NULL
-        WHERE id=$1 AND checkout_create_attempts=1 AND status IN ('pending','checkout_failed')
-          AND stripe_session_id IS NULL AND payment_candidate_session_id IS NULL`, [orderId]);
-      if (closed.rowCount) return null;
+    if (trackOutcome && requests === 1 && definitiveCreationRejection(error)) {
+      // Deduct only this confirmed rejection. An in-flight or ambiguous request
+      // still counts until the shop has a verified outcome for the order.
+      const { rows } = await db.query<{ checkout_rejected: boolean }>(`WITH evidence AS (
+        SELECT id, checkout_create_attempts=1 AS confirmed_closed FROM orders
+        WHERE id=$1 AND checkout_create_attempts>0 AND status IN ('pending','checkout_failed')
+          AND stripe_session_id IS NULL AND payment_candidate_session_id IS NULL FOR UPDATE
+      ) UPDATE orders o SET checkout_create_attempts=o.checkout_create_attempts-1,
+        checkout_rejected=e.confirmed_closed,
+        status=CASE WHEN e.confirmed_closed THEN 'expired' ELSE o.status END,
+        payment_checked_at=CASE WHEN e.confirmed_closed THEN now() ELSE o.payment_checked_at END,
+        payment_issue=CASE WHEN e.confirmed_closed THEN NULL ELSE o.payment_issue END,
+        payment_check_after=CASE WHEN e.confirmed_closed THEN NULL ELSE o.payment_check_after END,
+        payment_check_token=CASE WHEN e.confirmed_closed THEN NULL ELSE o.payment_check_token END
+        FROM evidence e WHERE o.id=e.id RETURNING o.checkout_rejected`, [orderId]);
+      if (rows[0]?.checkout_rejected) return null;
     }
     throw error;
-  } finally { if (firstAttempt) stripe.off('request', countRequest); }
+  } finally { if (trackOutcome) stripe.off('request', countRequest); }
 }
 
 export async function handleCheckout(request: Request, client = stripeClient) {
@@ -151,8 +161,10 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       if (error) return error;
     }
 
-    let firstAttempt = false;
+    let trackOutcome = false;
     if (!order.stripe_session_id) {
+      // A null counter means the order predates outcome tracking. Each new
+      // request claims its place before contacting Stripe, even across processes.
       const claim = await db.query<CheckoutOrder & { checkout_create_attempts: number | null }>(`UPDATE orders
         SET checkout_create_attempts=checkout_create_attempts+(CASE WHEN stripe_session_id IS NULL THEN 1 ELSE 0 END)
         WHERE id=$1 AND status IN ('pending','checkout_failed') RETURNING ${orderFields}, checkout_create_attempts`, [order.id]);
@@ -161,7 +173,7 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       const error = attemptError(current, selection);
       if (error) return error;
       order = current;
-      firstAttempt = claim.rows[0]?.checkout_create_attempts === 1;
+      trackOutcome = typeof claim.rows[0]?.checkout_create_attempts === 'number';
     }
 
     let session;
@@ -176,7 +188,7 @@ export async function handleCheckout(request: Request, client = stripeClient) {
       creatingOrderId = order.id;
       // Stripe requires identical parameters on retries of old idempotency keys.
       const currentOptions = order.checkout_options_version >= 2;
-      session = await createCheckout(stripe, order.id, firstAttempt, {
+      session = await createCheckout(stripe, order.id, trackOutcome, {
         ...(currentOptions ? { adaptive_pricing: { enabled: false } } : {}),
         mode: 'payment', allowed_payment_method_types: ['card'], customer_email: order.email,
         line_items: [{ quantity: 1, price_data: {

@@ -351,7 +351,7 @@ test('uncertain and concurrent Checkout retries reuse one order and Stripe key, 
   } finally { await cleanup(id, email); }
 });
 
-test('only a definitive first creation rejection closes an unsold checkout for deletion', async () => {
+test('a definitive rejection closes an unsold checkout while an earlier unknown outcome protects it', async () => {
   const refused = await fixture(), uncertain = await fixture();
   const refusedAttempt = randomUUID(), uncertainAttempt = randomUUID();
   const adminToken = newToken();
@@ -404,6 +404,52 @@ test('only a definitive first creation rejection closes an unsold checkout for d
     await db.query('DELETE FROM orders WHERE checkout_attempt_id=$1 AND photo_id IS NULL', [refusedAttempt]);
     await cleanup(refused.id, refused.email);
     await cleanup(uncertain.id, uncertain.email);
+  }
+});
+
+test('overlapping checkout attempts only close after both are definitively rejected', { timeout: 10000 }, async () => {
+  const { id, email } = await fixture();
+  const attemptId = randomUUID();
+  const rejected = () => Response.json({ error: { type: 'invalid_request_error', code: 'parameter_missing' } }, { status: 400 });
+  const keys = new Set<string | null>();
+  const pending = [0, 1].map(() => {
+    const sent = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<Response>();
+    const stripe = stripeWithTransport(async (_url, init) => {
+      keys.add(new Headers(init?.headers).get('idempotency-key'));
+      sent.resolve();
+      return result.promise;
+    });
+    return { sent, result, stripe };
+  });
+  const requests: Promise<Response>[] = [];
+  try {
+    for (const attempt of pending) {
+      const request = handleCheckout(checkoutRequest(id, email, { attemptId }), () => attempt.stripe);
+      requests.push(request);
+      await Promise.race([attempt.sent.promise, request.then(() => assert.fail('Checkout ended before reaching Stripe'))]);
+    }
+    const { rows: [order] } = await db.query('SELECT id FROM orders WHERE checkout_attempt_id=$1', [attemptId]);
+    assert.deepEqual([...keys], [`checkout:${order.id}`]);
+    await db.query('UPDATE photos SET published=false WHERE id=$1', [id]);
+
+    pending[0].result.resolve(rejected());
+    assert.equal((await (await requests[0]).json()).startNewAttempt, false);
+    assert.equal(await deleteUnsoldPhoto(id, 1), 'blocked', 'The second Stripe request is still outstanding');
+    await db.query('UPDATE orders SET payment_check_after=now() WHERE id=$1', [order.id]);
+    assert.equal(await checkDuePayments(pending[0].stripe, order.id), 1);
+    assert.equal((await db.query('SELECT payment_issue FROM orders WHERE id=$1', [order.id])).rows[0].payment_issue, 'missing_session');
+
+    pending[1].result.resolve(rejected());
+    assert.equal((await (await requests[1]).json()).startNewAttempt, true);
+    const { rows: [closed] } = await db.query('SELECT status,checkout_rejected,payment_issue FROM orders WHERE id=$1', [order.id]);
+    assert.deepEqual(closed, { status: 'expired', checkout_rejected: true, payment_issue: null });
+    assert.equal(await deleteUnsoldPhoto(id, 1), 'done');
+  } finally {
+    for (const attempt of pending) attempt.result.resolve(rejected());
+    await Promise.allSettled(requests);
+    await db.query('DELETE FROM orders WHERE checkout_attempt_id=$1 AND photo_id IS NULL', [attemptId]);
+    await cleanup(id, email);
   }
 });
 
