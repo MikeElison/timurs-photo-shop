@@ -7,6 +7,7 @@ import { isStagingRuntime } from '../../../lib/security';
 import { MAIL_PAGE_SIZE, pageCount, parsePage } from '../../../lib/pagination';
 import Pagination from '../../../components/Pagination';
 import { buyerLabelFilter, buyerLabels } from '../../../lib/buyer-labels';
+import { readWorkerHealth } from '../../../lib/worker-health';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Private test email outbox | Timurs', referrer: 'strict-origin' as const };
@@ -31,6 +32,16 @@ const notices = new Map([
   ['no-warning', 'This email has no active warning to dismiss.'],
 ]);
 
+const ukTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
+const workerStates = {
+  ok: 'Active',
+  paused: 'Paused',
+  failed: 'Check failed',
+  stale: 'No recent check',
+  waiting: 'Waiting for first check',
+  unavailable: 'Status unavailable',
+};
+
 function OutboxViewFields({ q, page }: { q: string; page: number }) {
   return <>
     {q && <input type="hidden" name="q" value={q} />}
@@ -45,10 +56,12 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
   const q = adminSearch(params.q);
   const page = parsePage(params.page);
   const staging = isStagingRuntime();
-  const [attention, { items: messages, total: totalEmails }] = await Promise.all([
+  const [attention, { items: messages, total: totalEmails }, worker] = await Promise.all([
     mailAttentionCount(),
     listOutboxPage(q, page, staging),
+    readWorkerHealth(),
   ]);
+  const workerAttention = worker.some(task => task.needsAttention);
   const totalPages = pageCount(totalEmails, MAIL_PAGE_SIZE);
   if (page > totalPages) redirect(outboxHref(q, totalPages, params.notice ?? ''));
   const emailCount = `${totalEmails.toLocaleString('en-GB')}${q ? ' matching' : ''} ${totalEmails === 1 ? 'email' : 'emails'}`;
@@ -58,6 +71,21 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
     <p>The email worker sends messages and retries temporary failures. {staging
       ? 'This outbox shows delivery status and previews for disposable customer addresses ending in .invalid.'
       : 'This outbox shows delivery status and previews of local test messages.'}</p>
+    <section className={workerAttention ? 'mail-attention' : 'catalogue-message'} aria-labelledby="worker-status-heading">
+      <h2 id="worker-status-heading">Worker status</h2>
+      <dl className="order-facts">
+        {worker.map(({ task, state, checkedAt, lastSuccessAt }) => <div key={task}>
+          <dt>{task === 'email' ? 'Email delivery' : 'Payment recovery'}</dt>
+          <dd><strong>{workerStates[state]}</strong></dd>
+          {state === 'paused' && <dd>Requires a Stripe sandbox key on the worker.</dd>}
+          {checkedAt && <dd>Last check <time dateTime={checkedAt.toISOString()}>{ukTime.format(checkedAt)}</time></dd>}
+          {lastSuccessAt && state !== 'ok' && <dd>Last successful check <time dateTime={lastSuccessAt.toISOString()}>{ukTime.format(lastSuccessAt)}</time></dd>}
+        </div>)}
+      </dl>
+      {workerAttention && <p>{staging
+        ? 'Check the background worker and its logs in Render. Confirm both services use the same PostgreSQL database.'
+        : <>Check the worker terminal or start it with <code>npm run mail:worker</code> after applying the current database migrations.</>}</p>}
+    </section>
     {attention > 0 && <aside className="mail-attention" aria-label="Email needs attention">
       <h2>{attention} {attention === 1 ? 'email needs' : 'emails need'} attention</h2>
       <p>Automatic delivery has stopped for these messages. They appear first in the full outbox.</p>

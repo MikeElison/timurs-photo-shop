@@ -47,7 +47,7 @@ export async function fulfilSession(session: PaymentSession) {
       await queueMail(client, {
         dedupeKey: `purchase:${order.id}`, recipient: order.email,
         subject: retired ? 'Your test purchase receipt · original unavailable' : 'Your Timurs Photography test purchase and receipt',
-        body: `TEST PURCHASE — no real payment\nPurchased: ${paid.rows[0].paid_at.toUTCString()}\nOrder: ${order.id}\nPhoto: ${order.photo_title}\n${photoCollection}Licence: ${order.licence}\n\nLicence terms:\n${order.licence_terms}\n\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\nA PDF copy of this receipt is attached.` + (retired ? '\n\nThis test payment was confirmed after the photo was permanently retired. Its original is unavailable.' : `\n\nAccess your purchase: ${appOrigin()}/purchases/access#token=${token}\nThis private link works for 30 days in this test environment. It can create fresh download links valid for five minutes. Keep it private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`),
+        body: `TEST PURCHASE — no real payment\nPurchased: ${paid.rows[0].paid_at.toUTCString()}\nOrder: ${order.id}\nPhoto: ${order.photo_title}\n${photoCollection}Licence: ${order.licence}\n\nLicence terms:\n${order.licence_terms}\n\nAmount: ${(order.amount/100).toFixed(2)} ${order.currency}\nA PDF copy of this receipt is attached.` + (retired ? '\n\nThis test payment was confirmed after the photo was permanently retired. Its original is unavailable.' : `\n\nAccess your purchase: ${appOrigin()}/purchases/access#token=${token}\nThis private link works for 30 days in this test environment. Start each download within five minutes of generating its file link. If interrupted, use Resume in your browser’s downloads list within one hour of starting. Keep your links private.\n\nNeed a fresh access email? ${appOrigin()}/purchases/recover\nAn account is optional. Sign in or create one: ${appOrigin()}/account/sign-in\nAccount and guest purchases have the same recorded price, licence and download rights.`),
         receiptOrderId: order.id, validForSeconds: 30 * 86400,
       });
     }
@@ -69,10 +69,4 @@ export async function issueDownload(token: unknown) {
     WHERE o.access_hash=$1 AND o.access_expires_at>now() AND o.status='paid' AND p.retired_at IS NULL RETURNING order_id`,
     [hashToken(token),hashToken(download)]);
   return result.rowCount ? download : undefined;
-}
-export async function downloadEntitlement(token: unknown) {
-  if(!validToken(token)) return undefined;
-  const result=await db.query(`SELECT o.id,o.photo_id,p.storage,p.original_format FROM download_tokens d JOIN orders o ON o.id=d.order_id
-    JOIN photos p ON p.id=o.photo_id WHERE d.token_hash=$1 AND d.expires_at>now() AND o.status='paid' AND p.retired_at IS NULL`, [hashToken(token)]);
-  return result.rows[0];
 }

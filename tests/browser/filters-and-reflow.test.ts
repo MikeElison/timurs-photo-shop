@@ -141,6 +141,8 @@ test('Clear search resets both the email outbox results and unsent text', async 
     await context.addCookies([{ name: 'timurs_admin', value: adminSession, url: testOrigin }]);
     const page = await context.newPage();
     await page.goto(testOrigin + '/admin/mail');
+    await page.getByRole('heading', { name: 'Worker status', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Administration' }).getByText('Worker needs attention', { exact: true }).waitFor();
     const input = page.getByRole('searchbox', { name: 'Recipient email' });
     await input.fill(recipient);
     await input.press('Enter');

@@ -5,6 +5,7 @@ import { db } from '../lib/db';
 import { appOrigin } from '../lib/security';
 import { checkDuePayments } from '../lib/payment-recovery';
 import { stripePaymentClient, stripeSandboxKeyConfigured } from '../lib/stripe';
+import { recordWorkerCheck, type WorkerOutcome, type WorkerTask } from '../lib/worker-health';
 import { validateStagingMailSettings } from './mail-test-recipients.mjs';
 
 const staging = process.env.STAGING_MODE === '1';
@@ -14,30 +15,56 @@ const shutdown = new AbortController();
 process.once('SIGINT', () => shutdown.abort());
 process.once('SIGTERM', () => shutdown.abort());
 
+function checkReporter(task: WorkerTask) {
+  let lastOutcome: WorkerOutcome | undefined;
+  let nextWriteAt = 0;
+  let writeFailed = false;
+  return async (outcome: WorkerOutcome) => {
+    const now = performance.now();
+    if (outcome === lastOutcome && now < nextWriteAt) return;
+    nextWriteAt = now + 15_000;
+    lastOutcome = outcome;
+    try {
+      await recordWorkerCheck(task, outcome);
+      writeFailed = false;
+    } catch {
+      if (!writeFailed) console.error('Could not record worker status. Check PostgreSQL and migrations.');
+      writeFailed = true;
+    }
+  };
+}
+
 async function processMail() {
+  const reportCheck = checkReporter('email');
+  const onProgress = watching ? () => reportCheck('ok') : undefined;
   do {
     try {
-      const processed = await deliverOutbox();
+      const processed = await deliverOutbox({ onProgress });
+      await onProgress?.();
       if (!watching || processed) console.log(`Processed ${processed} due email job(s). Check Admin → Email outbox for status.`);
     } catch {
       console.error(staging ? 'Email worker could not process the staging queue. Check PostgreSQL and migrations.'
         : 'Email worker could not process the queue. Check PostgreSQL and run npm run db:start.');
-      if (!watching) process.exitCode = 1;
+      if (watching) await reportCheck('failed');
+      else process.exitCode = 1;
     }
     if (watching && !shutdown.signal.aborted) await setTimeout(2000, undefined, { signal: shutdown.signal }).catch(() => {});
   } while (watching && !shutdown.signal.aborted);
 }
 
 async function watchPayments() {
-  if (!stripeSandboxKeyConfigured()) {
-    if (staging) console.log('Payment recovery is paused. Set the Stripe sandbox API key on the worker.');
-    return;
-  }
-  const stripe = stripePaymentClient();
-  console.log('Stripe sandbox payment recovery running.');
+  const stripe = stripeSandboxKeyConfigured() ? stripePaymentClient() : undefined;
+  const reportCheck = checkReporter('payments');
+  if (stripe) console.log('Stripe sandbox payment recovery running.');
+  else if (staging) console.log('Payment recovery is paused. Set the Stripe sandbox API key on the worker.');
   while (!shutdown.signal.aborted) {
-    try { await checkDuePayments(stripe); }
-    catch { console.error('Payment recovery could not update orders. Check PostgreSQL and migrations.'); }
+    try {
+      if (stripe) await checkDuePayments(stripe);
+      await reportCheck(stripe ? 'ok' : 'paused');
+    } catch {
+      console.error('Payment recovery could not update orders. Check PostgreSQL and migrations.');
+      await reportCheck('failed');
+    }
     await setTimeout(30_000, undefined, { signal: shutdown.signal }).catch(() => {});
   }
 }

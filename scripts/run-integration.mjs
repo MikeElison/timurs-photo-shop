@@ -51,7 +51,7 @@ try {
   };
   // Copy the working source, including local edits. The allowlist excludes private
   // settings, output, database, mail and photographs from the working checkout.
-  const entries = ['app', 'components', 'db', 'lib', 'public', 'scripts', 'tests',
+  const entries = ['app', 'components', 'db', 'lib', 'pages', 'public', 'scripts', 'tests',
     'package.json', 'package-lock.json', 'next.config.ts', 'proxy.ts', 'tsconfig.json', 'AGENTS.md', 'node_modules'];
   for (const entry of entries) {
     abort.signal.throwIfAborted();

@@ -86,7 +86,7 @@ Without both keys configured, the site explains that test checkout is unavailabl
 3. On Stripe's test Checkout page, use [Stripe's documented test details](https://docs.stripe.com/testing), such as `4242 4242 4242 4242`, a future expiry, and any three-digit CVC. No real card or funds are involved.
 4. Wait for the verified webhook to mark the order paid. The browser's return page never grants access itself.
 5. In administration, inspect **Orders** and **Email outbox**. A paid order queues one purchase email with a PDF receipt. With the local transport, the worker writes matching `.txt` and `.pdf` files to `.local-data/mail/`. The protected outbox also offers **Download PDF receipt**.
-6. Copy the private purchase-access URL from that email into the browser. It displays the recorded price, currency, and test licence terms. **Download original** creates a five-minute download URL and streams the exact original file.
+6. Open the private purchase-access URL from that email. It displays the recorded price, currency, and test licence terms. **Download original** creates a file link and starts streaming the exact original. If a transfer is interrupted, try **Resume** in the browser’s downloads list.
 7. Use the purchase-access email link again to generate another download URL. Try a random or expired download token and confirm it fails. Return the photo to draft: a previously paid purchase should still work.
 8. For account history, create and verify an optional account using the same email entered in the shop's purchase form. **My purchases** must show earlier guest purchases and allow repeat downloads. Another verified address must not see them. The return page links to both account history and guest recovery.
 
@@ -124,7 +124,11 @@ The worker checks the order reference, amount and currency before linking the se
 
 For staging, set `STRIPE_SECRET_KEY` on the existing Render email worker as well as the web service. Both must use the same Stripe sandbox. Apply the current migrations, including `017_unbound_payment_recovery.sql`, before starting the updated services. Confirm the worker log shows `Stripe sandbox payment recovery running.` [Stripe Checkout session status](https://docs.stripe.com/api/checkout/sessions/object#checkout_session_object-status)
 
-Access links are bearer credentials: anyone with a link can use it until expiry. Purchase-access links last 30 days and generated download links five minutes for this test milestone; these are provisional test policies, not final shop terms. Final licence wording is still pending and all recorded licences are clearly marked TEST.
+Purchase-access links last 30 days in the test shop. A generated file link has five minutes to start a transfer. After the first successful file request, that link works for one hour from the start. Every resumed request checks that the order is paid and that the original is still entitled for download. Keep both links private because anyone with a valid link can use it. Final licence wording is still pending and all recorded licences are clearly marked TEST.
+
+### Verify download resumption
+
+Apply migration 021. Start a download from a paid test order and interrupt it with the browser’s download controls if available. Choose **Resume** on that download and confirm the finished file matches the original. For a fresh transfer after the one-hour window, use **Download original** again from purchase access or **My purchases**. The shop serves byte ranges from local storage or private S3. Automated checks also interrupt a local transfer, request the remaining bytes, and compare the reassembled file byte for byte. [HTTP range requests](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests)
 
 ## Later: switch to Timurs's account
 
@@ -141,7 +145,7 @@ Timurs owns his Stripe account and invites Michael's existing Stripe login to it
 - The webhook verifies Stripe's signature over the raw request body. Duplicate or concurrent payment notifications do not create duplicate entitlements or emails.
 - Payment confirmation, access, and the email queue record commit together. The Stripe webhook can acknowledge completion as soon as that transaction commits. The separate worker delivers email and records retry status.
 - Purchase/access/download token hashes are stored in entitlement tables. Plaintext access links exist in the private email outbox, as they would in actual emails. Session cookies are HttpOnly and SameSite=Strict. The local HTTP development cookie is not Secure; internet deployment requires HTTPS and a deployment-specific security review.
-- New administrator sign-in and purchase-access emails use a `#token=…` fragment. The browser clears it and submits the credential in a POST body. Older emailed links retain their original lifetime. Next.js development request logging omits legacy credential URLs and the five-minute download paths. Keep private links and existing logs private, and verify log filtering again on the deployed host.
+- New administrator sign-in and purchase-access emails use a `#token=…` fragment. The browser clears it and submits the credential in a POST body. Older emailed links retain their original lifetime. Next.js development request logging omits legacy credential URLs and download paths. Keep private links and existing logs private, and verify log filtering again on the deployed host.
 - Unpaid and mismatched sessions cannot grant access. Pending/cancelled attempts do not receive purchase emails. Authentication, checkout, and downloads are disabled in production mode for this local milestone.
 - Optional verified customer accounts, purchase history, verified email-based access to earlier guest purchases, and guest access recovery are now implemented locally. See [Customer accounts and guest access](customer-accounts.md). Refunds/disputes, tax handling, final policies, production email and monitoring, and deployment remain later work.
 
@@ -182,6 +186,12 @@ Run `npm run db:start` after updating to apply the queue migration. Start `npm r
 New paid test orders receive one email with access links and a PDF made from the recorded order details. It includes the order number, buyer email, date, photograph title and collection, amount and currency, and purchased test licence. The title and collection are recorded at checkout. Earlier emails are kept as originally sent.
 
 The worker waits 15 seconds, 45 seconds, two minutes, then four minutes after successive temporary failures. It also respects provider throttling and stops if a retry would send an expired link. A permanent refusal or exhausted retries puts an **Email needs attention** warning beside the Admin menu link. In **Email outbox**, affected messages are highlighted and shown first with the reason. Once a warning has been dealt with, choose **Dismiss warning** to clear it from the badge and keep the email and failure reason in the outbox. After fixing a delivery issue, choose **Retry this email** when offered. The worker keeps the same request key and PDF bytes when retrying a purchase email. If a link has expired, use the relevant sign-in or purchase-access recovery page to request a fresh email. If the provider's retry window has closed, check its activity before arranging fresh access.
+
+### Check the worker
+
+After applying migration 021 and starting the updated worker, sign in to **Admin → Email outbox**. **Worker status** shows separate recent checks for email delivery and payment recovery. **Active** means the worker recently checked for jobs. Individual email failures stay visible in the outbox and individual payment problems stay visible in Orders.
+
+If the worker stops recording progress, the **Worker needs attention** badge appears after about 90 seconds for email and three minutes for payment recovery, plus the next menu refresh. **Refresh delivery status** updates the details on the page. A local worker can run email delivery with Stripe paused. If payment recovery is expected, check the worker’s Stripe sandbox key. For missing or failed checks on staging, review the background worker’s logs, verify both services point to the same PostgreSQL database, and confirm migration 021 has run. The worker records checks in PostgreSQL, which the web service reads. [Render background workers](https://render.com/docs/background-workers)
 
 ### Test delivery to a real inbox
 

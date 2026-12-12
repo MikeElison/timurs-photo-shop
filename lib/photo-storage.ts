@@ -1,12 +1,14 @@
 import { previewFilename, previewSizes, previewWidths, type PreviewSize, type PreviewVariants } from './responsive-previews';
 import sharp from 'sharp';
-import { mkdir, writeFile, rm, readFile, open, stat } from 'node:fs/promises';
+import { mkdir, writeFile, rm, readFile, open, stat, type FileHandle } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { LOCAL_STORAGE, storageLocation, ObjectPhotoStore, originalType, type StorageLocation, type StagedPhotoObject } from './object-storage';
 import path from 'node:path';
 import { isPhotoId, InputError } from './catalog-validation';
 import { MIN_PREVIEW_SHORT_EDGE, MIN_PREVIEW_LONG_EDGE } from './upload-limits';
 import { colourProfileName } from './colour-profile';
+import type { OriginalRange } from './download-range';
 const root = path.join(process.cwd(), '.local-data', 'photos');
 function directory(id: string) {
   if (!isPhotoId(id)) throw new InputError('Invalid photo identifier.');
@@ -97,14 +99,32 @@ export async function assertPhotoAssets(id: string, location: StorageLocation, s
     await Promise.all(names.map(name => assertFile(path.join(folder, name))));
   }
 }
-export async function readOriginal(id: string, location: StorageLocation = LOCAL_STORAGE) {
+async function localOriginalInfo(handle: FileHandle) {
+  const file = await handle.stat({ bigint: true });
+  const size = Number(file.size);
+  if (!file.isFile() || size <= 0 || !Number.isSafeInteger(size)) throw new Error('Original unavailable.');
+  const prefix = Buffer.alloc(8);
+  await handle.read(prefix, 0, 8, 0);
+  // Files are written once by the catalogue. A replaced or modified file gets a different validator.
+  const identity = [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join('/');
+  const etag = `"${createHash('sha256').update(identity).digest('base64url')}"`;
+  return { size, type: originalType(prefix), etag };
+}
+export async function originalInfo(id: string, location: StorageLocation) {
   storageLocation(id, location);
-  if (location.backend === 's3') return new ObjectPhotoStore().original(location);
+  if (location.backend === 's3') return new ObjectPhotoStore().head(location);
+  const handle = await open(path.join(directory(id), 'original'), 'r');
+  try { return await localOriginalInfo(handle); }
+  finally { await handle.close(); }
+}
+export async function readOriginal(id: string, location: StorageLocation = LOCAL_STORAGE, range?: OriginalRange) {
+  storageLocation(id, location);
+  if (location.backend === 's3') return new ObjectPhotoStore().original(location, range);
   const handle = await open(path.join(directory(id), 'original'), 'r');
   try {
-    const size = (await handle.stat()).size;
-    const prefix = Buffer.alloc(8);
-    await handle.read(prefix, 0, 8, 0);
-    return { body: Readable.toWeb(handle.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>, size, type: originalType(prefix) };
+    const info = await localOriginalInfo(handle);
+    if (range && (range.total !== info.size || range.etag !== info.etag)) throw new Error('Original changed before reading the range.');
+    const stream = handle.createReadStream(range ? { start: range.start, end: range.end } : { start: 0 });
+    return { ...info, body: Readable.toWeb(stream) as ReadableStream<Uint8Array>, size: range ? range.end - range.start + 1 : info.size };
   } catch (error) { await handle.close(); throw error; }
 }

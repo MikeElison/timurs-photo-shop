@@ -4,6 +4,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, Delete
   GetBucketVersioningCommand, ListObjectVersionsCommand, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { isPhotoId } from './catalog-validation';
+import { contentRange, type OriginalRange } from './download-range';
 
 export type StorageLocation = { backend: 'local' } | { backend: 's3'; bucket: string; prefix: string };
 export type StagedPhotoObject = {
@@ -39,6 +40,9 @@ export function directPhotoUploadsEnabled() {
 }
 let cached: { identity: string; client: S3Client } | undefined;
 const storageTimeoutMs = 30_000;
+function photoContentType(type: string | undefined) {
+  return type === 'application/octet-stream' || type === 'image/png' ? type : 'image/jpeg';
+}
 export function objectClient() {
   const endpoint = process.env.S3_ENDPOINT;
   if (endpoint) {
@@ -178,6 +182,7 @@ export class ObjectPhotoStore {
       Bucket: location.bucket, Key: `${location.prefix}/${name}`,
     }), { abortSignal }));
     if (!result.ContentLength) throw new Error('Photo asset is empty.');
+    return { size: result.ContentLength, type: photoContentType(result.ContentType), etag: result.ETag };
   }
   preview(location: Extract<StorageLocation, { backend: 's3' }>, size?: PreviewSize) {
     return this.withinDeadline(async abortSignal => {
@@ -189,16 +194,21 @@ export class ObjectPhotoStore {
       return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     });
   }
-  async original(location: Extract<StorageLocation, { backend: 's3' }>) {
+  async original(location: Extract<StorageLocation, { backend: 's3' }>, range?: OriginalRange) {
     // Bound the request through its headers. The socket idle timeout then
     // protects the body while allowing a download that keeps making progress.
     const result = await this.withinDeadline(abortSignal => this.client.send(new GetObjectCommand({
       Bucket: location.bucket, Key: `${location.prefix}/original`,
+      ...(range && { Range: `bytes=${range.start}-${range.end}`, IfMatch: range.etag }),
     }), { abortSignal }));
     if (!result.Body) throw new Error('Original unavailable.');
-    const type = result.ContentType === 'application/octet-stream' ? result.ContentType :
-      result.ContentType === 'image/png' ? 'image/png' : 'image/jpeg';
-    return { body: result.Body.transformToWebStream(), size: result.ContentLength, type };
+    const body = result.Body.transformToWebStream();
+    if (range && (result.$metadata.httpStatusCode !== 206 || result.ContentRange !== contentRange(range) || result.ContentLength !== range.end - range.start + 1 ||
+        (range.etag && result.ETag !== range.etag))) {
+      await body.cancel().catch(() => {});
+      throw new Error('Storage did not return the requested range.');
+    }
+    return { body, size: result.ContentLength, type: photoContentType(result.ContentType), etag: result.ETag };
   }
 }
 export function storageFailureKind(error: unknown) {

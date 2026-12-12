@@ -60,7 +60,7 @@ test('small form parser bounds chunked bodies before parsing',async()=>{
  await assert.rejects(smallForm(new Request('http://127.0.0.1:3000/auth/verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'token='+ 'x'.repeat(9000)})),/too large/);
 });
 
-test('development request logs omit URLs that can contain searched email addresses', () => {
+test('development request logs omit URLs that can contain searched email addresses or download credentials', () => {
  const requests = nextConfig.logging && nextConfig.logging.incomingRequests;
  assert.ok(requests && typeof requests === 'object');
  const ignored = (url: string) => requests.ignore?.some(pattern => pattern.test(url)) ?? false;
@@ -69,4 +69,6 @@ test('development request logs omit URLs that can contain searched email address
  }
  assert.equal(ignored('/admin/mail'), false);
  assert.equal(ignored('/admin/mail/status'), false);
+ assert.equal(ignored('/downloads/' + newToken()), true);
+ assert.equal(ignored('/api/downloads/' + newToken()), true);
 });

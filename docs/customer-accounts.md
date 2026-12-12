@@ -26,7 +26,7 @@ Existing photos, prices, orders, and administrator access are preserved.
 5. The verified account shows paid purchases made with that email, including
    older guest purchases and subsequent purchases. No public profile exists.
    History is paginated in groups of 20, with Previous/Next links to older orders.
-6. **Download original** creates a new five-minute download link. Sign out when
+6. **Download original** opens a fresh file link with five minutes to start and an hour to resume after starting. Sign out when
    finished; the server revokes that session immediately.
 
 On subsequent visits, use **Sign in to an existing account** and confirm the
@@ -62,7 +62,7 @@ verified Stripe test webhook, not by the browser return page.
 3. If that address has paid purchases, the private local outbox receives a link.
 4. Open it and choose **Confirm guest purchase access**. The resulting guest
    session lasts 30 minutes, shows only that email's paid orders, and can create
-   five-minute download links. It does not create a customer account.
+   resumable download links. It does not create a customer account.
 5. Request another email when access expires. Expiry of an old purchase link
    does not itself end download eligibility. Existing 30-day purchase links
    continue to work until their original expiry.
@@ -97,7 +97,7 @@ paid order. Previously delivered outbox messages are kept as sent. See the [outb
 Regression checks cover separate sign-out, account/guest Checkout email binding,
 conflicting submitted emails, expired sessions, guest checkout and email dates.
 Disposable expiry tests cover both the 30-day purchase-access link and the
-five-minute original-download link by setting their expiry into the past; no
+original-download link by setting their expiry into the past; no
 waiting or alteration of real customer orders is needed.
 
 ## Boundaries and limits

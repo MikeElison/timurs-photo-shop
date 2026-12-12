@@ -9,7 +9,7 @@ const auth = `Basic ${Buffer.from(`staging:${stage.password}`).toString('base64'
 const url = path => new URL(path, stage.origin);
 const request = (path, options) => fetch(url(path), { redirect: 'manual', signal: AbortSignal.timeout(10000), ...options });
 
-for (const path of ['/', '/photos/quiet-tide', '/previews/quiet-tide.svg', '/admin', '/account', '/purchases/access', '/downloads/invalid']) {
+for (const path of ['/', '/photos/quiet-tide', '/previews/quiet-tide.svg', '/admin', '/admin/mail/status', '/account', '/purchases/access', '/downloads/invalid', '/api/downloads/invalid']) {
   const response = await request(path);
   assert.equal(response.status, 401, `Password challenge required for ${path}`);
   assert.match(response.headers.get('www-authenticate') ?? '', /^Basic /);

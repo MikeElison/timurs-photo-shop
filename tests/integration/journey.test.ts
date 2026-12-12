@@ -8,7 +8,8 @@ import sharp from 'sharp';
 import type Stripe from 'stripe';
 import { db } from '../../lib/db';
 import { requestAdminLogin,redeemAdminLogin } from '../../lib/auth';
-import { fulfilSession,purchaseByToken,issueDownload,downloadEntitlement } from '../../lib/orders';
+import { fulfilSession,purchaseByToken,issueDownload } from '../../lib/orders';
+import { downloadEntitlement } from '../../lib/download-entitlement';
 import { hashToken,newToken } from '../../lib/security';
 import { storePhoto,removePhoto } from '../../lib/photo-storage';
 import { deliverOutbox } from '../../lib/outbox';
@@ -125,7 +126,7 @@ test('paid-test fulfillment is idempotent; unpaid/tampered orders cannot downloa
   assert.equal((await fetch(previewUrl, { redirect: 'manual' })).status, 307);
   assert.equal((await fetch(previewUrl, { headers: { Cookie: adminCookie }, redirect: 'manual' })).status, 200);
   assert.match(await (await fetch(`${base}/photos/photo-${photoId}`)).text(), /Photo not found\./);
-  const response=await fetch(`${base}/downloads/${download}`);assert.equal(response.status,200,response.status===200?'':await response.clone().text());assert.equal(response.headers.get('cache-control'),'private, no-store');assert.ok(response.headers.get('content-disposition')?.startsWith('attachment;'));assert.deepEqual(Buffer.from(await response.arrayBuffer()),original);
+  const response=await fetch(`${base}/downloads/${download}`);assert.equal(response.status,200,response.status===200?'':await response.clone().text());assert.equal(response.headers.get('cache-control'),'private, no-store, no-transform');assert.ok(response.headers.get('content-disposition')?.startsWith('attachment;'));assert.deepEqual(Buffer.from(await response.arrayBuffer()),original);
   assert.equal((await fetch(`${base}/downloads/${newToken()}`)).status,404);
   await db.query("UPDATE download_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=$1",[hashToken(download!)]);assert.equal(await downloadEntitlement(download),undefined);assert.equal((await fetch(`${base}/downloads/${download}`)).status,404);
   const again=await issueDownload(token);assert.ok(again);assert.notEqual(again,download);

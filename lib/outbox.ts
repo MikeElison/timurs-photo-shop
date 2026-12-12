@@ -72,13 +72,15 @@ async function recordFailure(message: ClaimedMail, error: unknown) {
     WHERE id=$1 AND lease_id=$2`, [message.id, message.lease_id, delay, failure.retry, failure.code]);
 }
 
-export async function deliverOutbox({ messageId = null, send = sendMail, limit = 25 }: {
+export async function deliverOutbox({ messageId = null, send = sendMail, limit = 25, onProgress }: {
   messageId?: string | null; send?: (message: MailMessage) => Promise<string | null>; limit?: number;
+  onProgress?: () => Promise<void>;
 } = {}) {
   const transports: MailTransport[] = process.env.MAIL_TRANSPORT === 'resend' ? ['local', 'resend'] : ['local'];
   await markUnsendable(transports, messageId);
   let processed = 0;
   for (; processed < limit; processed++) {
+    if (processed) await onProgress?.();
     const message = await claim(transports, messageId);
     if (!message) break;
     let providerId: string | null;

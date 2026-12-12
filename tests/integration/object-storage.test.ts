@@ -1,4 +1,4 @@
-import './test-environment.mjs';
+import { testOrigin } from './test-environment.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -11,13 +11,19 @@ import { storePhoto, removePhoto, readPreview, readOriginal, assertOriginal, ass
 import { uploadStorage, objectClient, storageLocation, ObjectPhotoStore, storageFailureKind } from '../../lib/object-storage';
 import { issueDownload } from '../../lib/orders';
 import { newToken, hashToken } from '../../lib/security';
-import { GET as download } from '../../app/downloads/[token]/route';
+import { downloadResponse } from '../../lib/download-response';
 after(async () => { await db.end(); });
+
+function download(token: string, headers: Record<string, string> = {}) {
+  return downloadResponse('GET', new Headers({ Host: new URL(testOrigin).host, ...headers }), token);
+}
 
 test('private S3 transport preserves originals, isolates failed writes and streams only paid downloads; local photos coexist', async () => {
   const saved = { ...process.env };
   const objects = new Map<string, { bytes: Buffer; type: string }>();
   let failPreview: string | undefined;
+  let ignoreRange = false;
+  const ranges: string[] = [];
   const server = http.createServer(async (request, response) => {
     if (!request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) { response.writeHead(403).end(); return; }
     const key = new URL(request.url!, 'http://localhost').pathname;
@@ -30,7 +36,16 @@ test('private S3 transport preserves originals, isolates failed writes and strea
     if (request.method === 'DELETE') { objects.delete(key); response.writeHead(204).end(); return; }
     const object = objects.get(key);
     if (!object) { response.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>'); return; }
-    response.writeHead(200, { 'Content-Length': object.bytes.length, 'Content-Type': object.type });
+    const range = request.headers.range?.match(/^bytes=(\d+)-(\d+)$/);
+    if (range && request.method === 'GET') ranges.push(`${range[0]} ${request.headers['if-match']}`);
+    if (range && !ignoreRange) {
+      const start = Number(range[1]), end = Number(range[2]);
+      const part = object.bytes.subarray(start, end + 1);
+      response.writeHead(206, { 'Content-Length': part.length, 'Content-Type': object.type, ETag: '"test"',
+        'Content-Range': `bytes ${start}-${end}/${object.bytes.length}` }).end(part);
+      return;
+    }
+    response.writeHead(200, { 'Content-Length': object.bytes.length, 'Content-Type': object.type, ETag: '"test"' });
     response.end(request.method === 'HEAD' ? undefined : object.bytes);
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -64,16 +79,27 @@ test('private S3 transport preserves originals, isolates failed writes and strea
     const token = newToken();
     await db.query("INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,access_hash,access_expires_at) VALUES($1,$2,'storage@example.invalid','Snapshot','personal','TEST','GBP',150,'pending',$3,now()+interval '1 hour')", [orderId,id,hashToken(token)]);
     assert.equal(await issueDownload(token), undefined);
-    const unknown = await download(new Request('http://localhost/downloads/unknown'), { params: Promise.resolve({ token: newToken() }) }); assert.equal(unknown.status, 404);
+    const unknown = await download(newToken()); assert.equal(unknown.status, 404);
     await db.query("UPDATE orders SET status='paid' WHERE id=$1", [orderId]);
     const downloadToken = await issueDownload(token); assert.ok(downloadToken);
-    const response = await download(new Request('http://localhost/downloads/test'), { params: Promise.resolve({ token: downloadToken }) });
-    assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store'); assert.equal(response.headers.get('content-type'), 'image/png'); assert.ok(response.headers.get('content-disposition')?.endsWith('.png"'));
+    const response = await download(downloadToken);
+    assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store, no-transform'); assert.equal(response.headers.get('content-type'), 'image/png'); assert.ok(response.headers.get('content-disposition')?.endsWith('.png"'));
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), original);
+    const resume = () => download(downloadToken, { Range: 'bytes=8-', 'If-Range': '"test"' });
+    const partial = await resume();
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get('content-range'), `bytes 8-${original.length - 1}/${original.length}`);
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()), original.subarray(8));
+    assert.deepEqual(ranges, [`bytes=8-${original.length - 1} "test"`]);
+    ignoreRange = true;
+    assert.equal((await resume()).status, 404, 'A full upstream response cannot be passed off as a range');
     process.env.S3_BUCKET = 'a-different-bucket';
     assert.deepEqual(await readPreview(id, location), preview, 'Recorded locations survive changes to the new-upload bucket');
     await db.query("UPDATE download_tokens SET expires_at=now()-interval '1 second' WHERE order_id=$1", [orderId]);
-    assert.equal((await download(new Request('http://localhost/downloads/test'), { params: Promise.resolve({ token: downloadToken }) })).status,404);
+    const requestsBeforeExpiry = ranges.length;
+    assert.equal((await resume()).status, 404);
+    assert.equal(ranges.length, requestsBeforeExpiry, 'An expired entitlement cannot open the S3 object');
+    assert.equal((await download(downloadToken)).status,404);
   } finally {
     await db.query('DELETE FROM orders WHERE id=$1', [orderId]); await db.query('DELETE FROM photos WHERE id=$1', [id]);
     await removePhoto(id, location, [480]); await removePhoto(localId);

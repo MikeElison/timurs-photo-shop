@@ -1,10 +1,10 @@
-import './test-environment.mjs';
+import { testOrigin } from './test-environment.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { after, test } from 'node:test';
 import sharp from 'sharp';
-import { GET as download } from '../../app/downloads/[token]/route';
+import { downloadResponse } from '../../lib/download-response';
 import { findUploaded } from '../../lib/catalog';
 import { db } from '../../lib/db';
 import { objectClient } from '../../lib/object-storage';
@@ -148,7 +148,7 @@ test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limit
     await db.query("UPDATE orders SET status='paid' WHERE id=$1", [order]);
     const token = await issueDownload(access);
     assert.ok(token);
-    const response = await download(new Request('http://localhost/downloads/test'), { params: Promise.resolve({ token }) });
+    const response = await downloadResponse('GET', new Headers({ Host: new URL(testOrigin).host }), token);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('content-type'), 'application/octet-stream');
     assert.match(response.headers.get('content-disposition') ?? '', /\.dng"$/);

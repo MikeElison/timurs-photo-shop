@@ -11,7 +11,8 @@ import { handleStripeWebhook } from '../../lib/stripe-webhook-http';
 import { hashToken, newToken } from '../../lib/security';
 import { LICENCE_DRAFT_VERSION, licenceSnapshot } from '../../lib/licences';
 import { checkDuePayments, queuePaymentCheck } from '../../lib/payment-recovery';
-import { downloadEntitlement, fulfilSession, issueDownload } from '../../lib/orders';
+import { fulfilSession, issueDownload } from '../../lib/orders';
+import { downloadEntitlement } from '../../lib/download-entitlement';
 import { CUSTOMER_COOKIE, redeemCustomerAccess, requestCustomerAccess } from '../../lib/customers';
 import { deleteUnsoldPhoto } from '../../lib/photo-deletion';
 
@@ -106,7 +107,7 @@ test('payment recovery fulfils one verified payment, closes unpaid sessions and 
     assert.equal(mail.rows[0].receipt_order_id, paid.orderId);
     assert.ok(mail.rows[0].body.includes(licenceSnapshot('personal')));
     const token = /#token=([a-f0-9]{64})/.exec(mail.rows[0].body)![1];
-    assert.equal((await downloadEntitlement(await issueDownload(token))).photo_id, id);
+    assert.equal((await downloadEntitlement(await issueDownload(token)))?.photo_id, id);
 
     for (const order of [expired, mismatch, open]) assert.equal(await queuePaymentCheck(order.orderId), true);
     await Promise.all([expired.orderId, mismatch.orderId, unbound].map(orderId => checkDuePayments(stripe, orderId)));
