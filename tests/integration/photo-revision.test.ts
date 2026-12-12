@@ -36,7 +36,7 @@ test('an older photo editor cannot overwrite a newer publication and price', asy
     const filtered = await fetch(`${base}/admin?${query}`, { headers: { Cookie: cookie } });
     const listing = await filtered.text();
     assert.ok(listing.includes(`href="/admin/photos/${id}?${htmlQuery}"`));
-    assert.match(listing, /role="status" aria-atomic="true">Showing 1 matching photo on this page/);
+    assert.match(listing, /role="status" aria-atomic="true">1 matching photo<\/p>/);
     const page = await fetch(`${base}/admin/photos/${id}?${query}&page=2`, {headers:{Cookie:cookie}});
     assert.equal(page.status, 200);
     const editor = await page.text();

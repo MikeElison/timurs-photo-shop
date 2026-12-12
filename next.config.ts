@@ -4,8 +4,8 @@ const config: NextConfig = {
   serverExternalPackages: ['exiftool-vendored'],
   logging: {
     incomingRequests: {
-      // Older outbox emails and active download URLs may still carry tokens.
-      ignore: [/^\/(?:admin\/sign-in|purchases\/access)\?/, /^\/downloads\//, /^\/admin\/orders(?:\/export)?\?/],
+      // Keep access tokens and searched email addresses out of development request logs.
+      ignore: [/^\/(?:admin\/sign-in|purchases\/access)\?/, /^\/downloads\//, /^\/admin\/(?:orders(?:\/export)?|mail)\/?\?/],
     },
   },
   experimental: {

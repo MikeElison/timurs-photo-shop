@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { hashToken,newToken,validToken,normalizeEmail,shopHeaders,hasStagingAccess } from '../lib/security';
 import { stagingAccess, stagingDatabase } from '../scripts/staging-config.mjs';
 import { stripeConfigured,stripeClient } from '../lib/stripe';
+import nextConfig from '../next.config';
 test('email matching trims surrounding spaces without merging aliases or embedded whitespace',()=>{
  assert.equal(normalizeEmail('  Buyer@Example.com  '),'buyer@example.com');
  assert.notEqual(normalizeEmail('buyer+photo@example.com'),normalizeEmail('buyer@example.com'));
@@ -57,4 +58,15 @@ test('small form parser bounds chunked bodies before parsing',async()=>{
  const { smallForm }=await import('../lib/http-form');
  const form=await smallForm(new Request('http://127.0.0.1:3000/auth/verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'token=example'}));assert.equal(form.get('token'),'example');
  await assert.rejects(smallForm(new Request('http://127.0.0.1:3000/auth/verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'token='+ 'x'.repeat(9000)})),/too large/);
+});
+
+test('development request logs omit URLs that can contain searched email addresses', () => {
+ const requests = nextConfig.logging && nextConfig.logging.incomingRequests;
+ assert.ok(requests && typeof requests === 'object');
+ const ignored = (url: string) => requests.ignore?.some(pattern => pattern.test(url)) ?? false;
+ for (const path of ['/admin/mail', '/admin/orders', '/admin/orders/export']) {
+  assert.equal(ignored(path + '?q=buyer%40example.invalid&page=2'), true);
+ }
+ assert.equal(ignored('/admin/mail'), false);
+ assert.equal(ignored('/admin/mail/status'), false);
 });

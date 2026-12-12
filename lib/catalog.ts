@@ -1,10 +1,10 @@
 import 'server-only';
-import { db } from './db';
+import { db, queryPageWithTotal } from './db';
 import type { StorageLocation } from './object-storage';
 import { photos, prices, type Photo } from './photos';
 import { isPhotoId } from './catalog-validation';
 import { cache } from 'react';
-import { GALLERY_PAGE_SIZE, pageOf, parsePage } from './pagination';
+import { ADMIN_PHOTO_PAGE_SIZE, GALLERY_PAGE_SIZE, pageOf, parsePage } from './pagination';
 import { isStagingRuntime } from './security';
 export type CataloguePhoto = Photo & {
   id: string; published: boolean; featured: boolean; storage: StorageLocation; revision: number;
@@ -34,21 +34,36 @@ function catalogueEnabled() {
   return process.env.STAGING_MODE === '1' ? isStagingRuntime() : process.env.LOCAL_CATALOG === '1';
 }
 const galleryOrder = 'featured DESC, created_at DESC, id';
+type CatalogueFilters = { q?: string; visibility?: string; sort?: string; direction?: string };
+const adminCatalogueFrom = `photos WHERE retired_at IS NULL
+  AND ($1::text IS NULL OR strpos(lower(title), lower($1)) > 0 OR strpos(lower(collection), lower($1)) > 0)
+  AND ($2::boolean IS NULL OR published=$2)`;
 
-export async function listUploaded(publishedOnly = true, requestedPage = 1, size = GALLERY_PAGE_SIZE, filters: { q?: string; visibility?: string; sort?: string; direction?: string } = {}) {
+export async function listAdminPhotos(requestedPage = 1, size = ADMIN_PHOTO_PAGE_SIZE, filters: CatalogueFilters = {}) {
   const page = parsePage(requestedPage);
-  if (!catalogueEnabled()) return pageOf<CataloguePhoto>([], page, size);
+  if (!catalogueEnabled()) return { ...pageOf<CataloguePhoto>([], page, size), total: 0 };
   const direction = filters.direction === 'oldest' ? 'ASC' : 'DESC';
   const dateColumn = filters.sort === 'published' ? 'published_at' : filters.sort === 'edited' ? 'last_edited_at' : undefined;
   const catalogueOrder = dateColumn ? `${dateColumn} ${direction} NULLS LAST, created_at DESC` : `created_at ${direction}`;
-  const listing = publishedOnly ? `WHERE published ORDER BY ${galleryOrder}` : `
-    WHERE retired_at IS NULL AND ($3::text IS NULL OR strpos(lower(title), lower($3)) > 0 OR strpos(lower(collection), lower($3)) > 0)
-    AND ($4::boolean IS NULL OR published=$4)
-    ORDER BY (id=(SELECT id FROM photos WHERE published ORDER BY ${galleryOrder} LIMIT 1)) DESC,
-      ${catalogueOrder}, id`;
-  const values = [size + 1, (page - 1) * size];
+  const orderBy = `is_gallery_lead DESC, ${catalogueOrder}, id`;
   const published = filters.visibility === 'published' ? true : filters.visibility === 'draft' ? false : null;
-  const result = await db.query<Row>(`SELECT ${photoColumns} FROM photos ${listing} LIMIT $1 OFFSET $2`, publishedOnly ? values : [...values, filters.q || null, published]);
+  const { items, total } = await queryPageWithTotal<Row & { created_at: Date; is_gallery_lead: boolean | null }>({
+    filteredFrom: adminCatalogueFrom,
+    pageSql: `SELECT ${photoColumns}, created_at, (id=(SELECT id FROM photos WHERE published ORDER BY ${galleryOrder} LIMIT 1)) AS is_gallery_lead
+      FROM ${adminCatalogueFrom} ORDER BY ${orderBy} LIMIT $3 OFFSET $4`,
+    orderBy,
+    values: [filters.q || null, published, size, (page - 1) * size],
+  });
+  const photos = items.map(({ created_at: _createdAt, is_gallery_lead: _isLead, ...row }) => fromRow(row));
+  return { items: photos, page, total, hasNext: page * size < total };
+}
+
+export async function listUploaded(publishedOnly = true, requestedPage = 1, size = GALLERY_PAGE_SIZE, filters: CatalogueFilters = {}) {
+  if (!publishedOnly) return listAdminPhotos(requestedPage, size, filters);
+  const page = parsePage(requestedPage);
+  if (!catalogueEnabled()) return pageOf<CataloguePhoto>([], page, size);
+  const result = await db.query<Row>(`SELECT ${photoColumns} FROM photos WHERE published ORDER BY ${galleryOrder} LIMIT $1 OFFSET $2`,
+    [size + 1, (page - 1) * size]);
   return pageOf(result.rows.map(fromRow), page, size);
 }
 export async function galleryPhotos(page = 1) {

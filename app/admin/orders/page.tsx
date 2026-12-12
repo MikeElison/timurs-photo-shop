@@ -1,11 +1,12 @@
 import { collectionHref } from '../../../lib/admin-search';
-import { listAdminOrders, orderFilters, orderStatus } from '../../../lib/admin-orders';
+import { listAdminOrderPage, orderFilters, orderStatus } from '../../../lib/admin-orders';
 import { buyerLabels } from '../../../lib/buyer-labels';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import CollectionSelect from '../../../components/CollectionSelect';
 import Pagination from '../../../components/Pagination';
 import { requireAdmin } from '../../../lib/admin-access';
-import { ORDER_PAGE_SIZE, pageOf, parsePage } from '../../../lib/pagination';
+import { ORDER_PAGE_SIZE, pageCount, parsePage } from '../../../lib/pagination';
 import { paymentIssues } from '../../../lib/payment-recovery';
 import { money } from '../../../lib/photos';
 import { stripeSandboxKeyConfigured } from '../../../lib/stripe';
@@ -23,9 +24,13 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const { q, buyer, filter } = query;
   const attentionOnly = filter === 'attention';
   const filterHref = (filter?: 'attention') => collectionHref(ordersPath, orderFilters({ q, buyer, filter }));
-  const rows = await listAdminOrders(query, { limit: ORDER_PAGE_SIZE + 1, offset: (page - 1) * ORDER_PAGE_SIZE });
-  const orders = pageOf(rows, page, ORDER_PAGE_SIZE);
+  const { items: orders, total: totalOrders } = await listAdminOrderPage(query, page);
+  const totalPages = pageCount(totalOrders, ORDER_PAGE_SIZE);
+  if (page > totalPages) redirect(collectionHref(ordersPath, {
+    ...query, ...(totalPages > 1 && { page: String(totalPages) }), ...(params.notice && { notice: params.notice }),
+  }));
   const stripeConfigured = stripeSandboxKeyConfigured();
+  const orderCount = `${totalOrders.toLocaleString('en-GB')}${q || buyer || attentionOnly ? ' matching' : ''} ${totalOrders === 1 ? 'order' : 'orders'}`;
 
   return <section className="admin">
     <Link href="/admin">← Administration</Link>
@@ -51,8 +56,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     </form>
     {params.notice === 'queued' && <p role="status">Payment check queued. Reload this page in about 30 seconds.</p>}
     {params.notice === 'unavailable' && <p role="status">This order was checked recently, already has a check in progress, or has closed.</p>}
-    {!orders.items.length && <p>{buyer ? 'No orders match these filters on this page.' : q ? 'No orders match this search on this page.' : page > 1 ? 'No orders on this page.' : attentionOnly ? 'No orders need attention.' : 'No orders yet.'}</p>}
-    {orders.items.map(order => {
+    <p role="status" aria-atomic="true">{orderCount}</p>
+    {orders.map(order => {
       const status = orderStatus(order);
       return <article className={`catalogue-message order-record${order.payment_issue ? ' order-attention' : ''}`} key={order.id}>
         <div className="order-heading">
@@ -90,6 +95,6 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         </div>}
       </article>;
     })}
-    <Pagination path={ordersPath} page={page} hasNext={orders.hasNext} query={query} />
+    <Pagination path={ordersPath} page={page} totalPages={totalPages} query={query} />
   </section>;
 }

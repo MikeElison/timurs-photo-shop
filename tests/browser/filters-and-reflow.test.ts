@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { chromium, type Browser } from 'playwright';
 import sharp from 'sharp';
 import { db } from '../../lib/db';
+import { ORDER_PAGE_SIZE } from '../../lib/pagination';
 import { removePhoto, storePhoto } from '../../lib/photo-storage';
 import { prices } from '../../lib/photos';
 import { hashToken, newToken } from '../../lib/security';
@@ -75,6 +76,66 @@ test('CSV uses the visible selection even before submitting the filter and with 
     assert.ok(!csv.includes(returningOrder));
     assert.equal(csv.trimEnd().split('\r\n').length, 2);
   } finally { await context.close(); }
+});
+
+test('Orders supports a direct page jump and fits numbered links at 320px', async () => {
+  const pagingBuyer = `pagination-${id}@example.invalid`;
+  const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
+  try {
+    const ids = Array.from({ length: ORDER_PAGE_SIZE * 6 + 1 }, () => randomUUID());
+    await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at,buyer_label)
+      SELECT id,$2,$3,'Paged browser order','personal','Test','GBP',150,'paid',now(),'returning_guest' FROM unnest($1::uuid[]) AS id`,
+    [ids, id, pagingBuyer]);
+    await context.addCookies([{ name: 'timurs_admin', value: adminSession, url: testOrigin }]);
+    const page = await context.newPage();
+    await page.goto(`${testOrigin}/admin/orders?q=${encodeURIComponent(pagingBuyer)}&buyer=returning_guest`);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const pagination = page.getByRole('navigation', { name: 'Pagination', exact: true });
+    await pagination.getByText('Page 1 of 7', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    const last = pagination.getByRole('link', { name: 'Page 7', exact: true });
+    await last.focus();
+    await last.press('Enter');
+    await pagination.getByText('Page 7 of 7', { exact: true }).waitFor();
+    assert.equal(await last.getAttribute('aria-current'), 'page');
+    const query = new URL(page.url()).searchParams;
+    assert.equal(query.get('q'), pagingBuyer);
+    assert.equal(query.get('buyer'), 'returning_guest');
+    assert.equal(query.get('page'), '7');
+    assert.equal(await pagination.getByRole('link', { name: /Next page/ }).count(), 0);
+    query.set('page', '8');
+    await page.goto(`${testOrigin}/admin/orders?${query}`);
+    await page.waitForURL(url => url.searchParams.get('page') === '7');
+    await pagination.getByText('Page 7 of 7', { exact: true }).waitFor();
+  } finally {
+    await context.close();
+    await db.query('DELETE FROM orders WHERE email=$1', [pagingBuyer]);
+  }
+});
+
+test('Clear search resets both the email outbox results and unsent text', async () => {
+  const messageId = randomUUID();
+  const recipient = 'outbox-search-check@example.invalid';
+  const context = await browser.newContext();
+  try {
+    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,delivered_at)
+      VALUES($1,$2,$3,'Outbox browser check','Test',now())`, [messageId, messageId, recipient]);
+    await context.addCookies([{ name: 'timurs_admin', value: adminSession, url: testOrigin }]);
+    const page = await context.newPage();
+    await page.goto(testOrigin + '/admin/mail');
+    const input = page.getByRole('searchbox', { name: 'Recipient email' });
+    await input.fill(recipient);
+    await input.press('Enter');
+    await page.getByText('1 matching email', { exact: true }).waitFor();
+    await input.fill('unsent@example.invalid');
+    await page.getByRole('link', { name: 'Clear search', exact: true }).click();
+    await page.waitForURL(url => !url.searchParams.has('q'));
+    await page.getByText('1 email', { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), '');
+  } finally {
+    await context.close();
+    await db.query('DELETE FROM email_outbox WHERE id=$1', [messageId]);
+  }
 });
 
 test('a 320px photo page wraps a long public metadata value without exposing hidden metadata', async () => {

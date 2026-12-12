@@ -6,6 +6,7 @@ import { db } from '../../lib/db';
 import { deliverOutbox } from '../../lib/outbox';
 import { MailDeliveryError, sendMail, type MailMessage } from '../../lib/mail-transport';
 import { queueMail } from '../../lib/queue-mail';
+import { MAIL_PAGE_SIZE } from '../../lib/pagination';
 import { hashToken, newToken } from '../../lib/security';
 import { outboxPreviewBody } from '../../lib/mail-status';
 
@@ -86,16 +87,81 @@ test('dismissal clears only the selected warning and retains the failed message'
     const delivered = messageCard(outbox, 'Recently delivered fixture');
     assert.match(delivered, /Accepted by email provider/);
     assert.doesNotMatch(delivered, /Private provider fixture body/);
-    const refreshForm = (await viewOutbox('?page=2')).match(/<form[^>]*\bmail-refresh\b[\s\S]*?<\/form>/)?.[0];
+    const refreshForm = outbox.match(/<form[^>]*\bmail-refresh\b[\s\S]*?<\/form>/)?.[0];
     assert.ok(refreshForm);
     assert.match(refreshForm, /action="\/admin\/mail" method="get"/);
-    assert.match(refreshForm, /name="page" value="2"/);
     assert.match(refreshForm, /<button[^>]*>Refresh delivery status<\/button>/);
     assert.ok((await dismiss(headers)).headers.get('location')?.endsWith('notice=no-warning'));
     assert.equal(await attention(), before + 1);
   } finally {
     await db.query('DELETE FROM email_outbox WHERE id=ANY($1)', [[expired, purchase, sent]]);
     await db.query('DELETE FROM administrators WHERE email=$1', [email]);
+  }
+});
+
+test('outbox searches recipient emails, numbers filtered pages and preserves them after actions', async () => {
+  const adminEmail = `mail-paging-${randomUUID()}@example.invalid`;
+  const token = newToken();
+  const headers = { Cookie: `timurs_admin=${token}`, Origin: base };
+  const query = '%TAG';
+  const recipient = `buyer%tag-${randomUUID()}@example.invalid`;
+  const otherRecipient = recipient.replace('%', '-');
+  const ids = Array.from({ length: MAIL_PAGE_SIZE + 1 }, () => randomUUID());
+  const otherId = randomUUID();
+  const outboxUrl = new URL('/admin/mail', base);
+  const lastId = ids.at(-1)!;
+  const action = (name: string) => fetch(`${outboxUrl.origin}/admin/mail/${name}`, {
+    method: 'POST', headers, redirect: 'manual', body: new URLSearchParams({ messageId: lastId, q: query, page: '2' }),
+  });
+
+  try {
+    await db.query('INSERT INTO administrators(email) VALUES($1)', [adminEmail]);
+    await db.query("INSERT INTO admin_sessions VALUES($1,$2,now()+interval '15 minutes')", [hashToken(token), adminEmail]);
+    const { rows: [{ count: previousTotal }] } = await db.query<{ count: number }>('SELECT count(*)::int AS count FROM email_outbox');
+    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,created_at,failed_at,failure_code)
+      SELECT id,id::text,$2,'Matching email ' || position,'Synthetic message',now()-position*interval '1 second',now(),'retries_exhausted'
+      FROM unnest($1::uuid[]) WITH ORDINALITY AS items(id,position)
+      UNION ALL SELECT $3,$3::uuid::text,$4,'Unrelated failed message','Synthetic message',now(),now(),'retries_exhausted'`,
+    [ids, recipient, otherId, otherRecipient]);
+
+    const allEmails = await (await fetch(outboxUrl, { headers })).text();
+    assert.ok(allEmails.includes(`>${previousTotal + ids.length + 1} emails</p>`));
+
+    outboxUrl.searchParams.set('q', ` ${query} `);
+    const first = await (await fetch(outboxUrl, { headers })).text();
+    assert.match(first, /Page 1 of 2/);
+    assert.equal((first.match(/<article\b/g) ?? []).length, MAIL_PAGE_SIZE);
+    assert.doesNotMatch(first, /Unrelated failed message/);
+    assert.match(first, /View all email problems/);
+    assert.match(first, /href="\/admin\/mail\?q=%25TAG&amp;page=2"/);
+
+    outboxUrl.searchParams.set('page', '2');
+    const last = await (await fetch(outboxUrl, { headers })).text();
+    assert.match(last, /Page 2 of 2/);
+    assert.ok(last.includes(`>${ids.length} matching emails</p>`));
+    assert.match(last, new RegExp(`Matching email ${MAIL_PAGE_SIZE + 1}`));
+    assert.equal((last.match(/<article\b/g) ?? []).length, 1);
+    const refresh = last.match(/<form[^>]*\bmail-refresh\b[\s\S]*?<\/form>/)?.[0];
+    assert.match(refresh ?? '', /name="q" value="%TAG"/);
+    assert.match(refresh ?? '', /name="page" value="2"/);
+
+    for (const [name, notice] of [['dismiss', 'dismissed'], ['retry', 'queued']]) {
+      const response = await action(name);
+      assert.equal(response.status, 303);
+      const returned = new URL(response.headers.get('location')!);
+      assert.equal(returned.pathname, '/admin/mail');
+      assert.equal(returned.searchParams.get('q'), query);
+      assert.equal(returned.searchParams.get('page'), '2');
+      assert.equal(returned.searchParams.get('notice'), notice);
+    }
+
+    outboxUrl.search = new URLSearchParams({ q: 'no-matching-recipient' }).toString();
+    const empty = await (await fetch(outboxUrl, { headers })).text();
+    assert.match(empty, />0 matching emails<\/p>/);
+    assert.doesNotMatch(empty, /class="pagination numbered-pagination"/);
+  } finally {
+    await db.query('DELETE FROM email_outbox WHERE id=ANY($1)', [[...ids, otherId]]);
+    await db.query('DELETE FROM administrators WHERE email=$1', [adminEmail]);
   }
 });
 

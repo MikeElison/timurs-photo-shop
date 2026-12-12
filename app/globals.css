@@ -36,6 +36,12 @@ button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px so
 .skip-link:focus{transform:translateY(0)}
 .pagination{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin:30px 0}
 .pagination a{padding:10px;border:1px solid #899687}
+.numbered-pagination{gap:8px 12px}
+.pagination-summary{flex-basis:100%}
+.pagination-numbers{display:flex;align-items:center;flex-wrap:wrap;gap:4px;list-style:none;margin:0;padding:0}
+.numbered-pagination a{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+.pagination-numbers a{min-width:44px;padding:4px}
+.pagination-numbers a[aria-current="page"]{background:#263d34;color:#fff;border-color:#263d34;font-weight:700}
 .catalogue-message{overflow-wrap:anywhere}
 .admin-photo-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .admin-photo-actions button { width: auto; min-height: 44px; padding: .7rem 1rem; }

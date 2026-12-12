@@ -1,13 +1,14 @@
 import type { Metadata } from 'next';
 import Form from 'next/form';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { requireAdmin } from '../../lib/admin-access';
-import { listUploaded } from '../../lib/catalog';
+import { listAdminPhotos, listUploaded } from '../../lib/catalog';
 import { collectionFilters, collectionHref, collectionView } from '../../lib/admin-search';
 import { previewSrcSet } from '../../lib/responsive-previews';
 import CollectionSelect from '../../components/CollectionSelect';
 import Pagination from '../../components/Pagination';
-import { ADMIN_PHOTO_PAGE_SIZE, parsePage } from '../../lib/pagination';
+import { ADMIN_PHOTO_PAGE_SIZE, pageCount, parsePage } from '../../lib/pagination';
 import { isStagingRuntime } from '../../lib/security';
 import { pendingPhotoDeletions } from '../../lib/photo-deletion';
 export const metadata: Metadata = { title: 'Photo administration | Timurs' };
@@ -28,25 +29,29 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const filters = collectionFilters(params.q, params.visibility, params.sort, params.direction);
   const view = collectionView(params);
   const hasFilters = Object.keys(filters).length > 0;
-  let result, leadPhoto, pendingDeletions;
+  const matchingPhotos = Boolean(filters.q || filters.visibility);
+  let result, leadPhoto, pendingDeletions, totalPhotos;
   try {
     const [listing, published, pending] = await Promise.all([
-      listUploaded(false, page, ADMIN_PHOTO_PAGE_SIZE, filters),
+      listAdminPhotos(page, ADMIN_PHOTO_PAGE_SIZE, filters),
       listUploaded(true, 1, 1),
       pendingPhotoDeletions(),
     ]);
     result = listing;
     leadPhoto = published.items[0];
     pendingDeletions = pending;
+    totalPhotos = listing.total;
   }
   catch { return <section className="intro"><h1>Photo database unavailable</h1><p>{staging ? 'Check the staging database connection and migrations.' : <>Run <code>npm run db:start</code> in the project terminal, then reload this page.</>}</p></section>; }
-  const count = result.items.length;
-  let summary = 'Dates and times are shown in UK time.';
-  if (hasFilters) {
-    summary = count === 0 ? 'No photos match these filters on this page.' : `Showing ${count} matching ${count === 1 ? 'photo' : 'photos'} on this page.`;
-  } else if (count === 0) {
-    summary = page === 1 ? 'No uploads yet. Your first photo will appear here as a draft.' : 'No uploads on this page. Return to the first page to see your collection.';
+  const totalPages = pageCount(totalPhotos, ADMIN_PHOTO_PAGE_SIZE);
+  if (page > totalPages) {
+    const { saved, lead, unpublish, deletion } = params;
+    redirect(collectionHref('/admin', {
+      ...filters, ...(totalPages > 1 && { page: String(totalPages) }),
+      ...(saved && { saved }), ...(lead && { lead }), ...(unpublish && { unpublish }), ...(deletion && { deletion }),
+    }));
   }
+  const photoCount = `${totalPhotos.toLocaleString('en-GB')}${matchingPhotos ? ' matching' : ''} ${totalPhotos === 1 ? 'photo' : 'photos'}`;
   return <section className="admin">
     <Link href="/">← View gallery</Link>
     <p className="eyebrow">{staging ? 'PRIVATE STAGING' : 'LOCAL DEVELOPMENT ONLY'}</p>
@@ -90,8 +95,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       {hasFilters && <Link href="/admin">Clear filters</Link>}
     </Form>
     <h2>Uploaded photos</h2>
-    <p role="status" aria-atomic="true">{summary}</p>
-    {hasFilters && count > 0 && <p>Dates and times are shown in UK time.</p>}
+    <p role="status" aria-atomic="true">{photoCount}</p>
+    {!totalPhotos && !matchingPhotos && <p>Your first upload will appear here as a draft.</p>}
+    {result.items.length > 0 && <p>Dates and times are shown in UK time.</p>}
     {leadPhoto && !result.items.some(photo => photo.id === leadPhoto.id) && <p>
       <strong>{leadPhoto.featured ? 'Lead photo' : 'Automatic lead photo'}</strong>{' '}
       <Link href={collectionHref('/admin/photos/' + leadPhoto.id, view)}>{leadPhoto.title}</Link>
@@ -134,6 +140,6 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </>}
       </div>
     </article>)}
-    <Pagination page={result.page} hasNext={result.hasNext} path="/admin" query={filters} />
+    <Pagination page={page} totalPages={totalPages} path="/admin" query={filters} />
   </section>;
 }

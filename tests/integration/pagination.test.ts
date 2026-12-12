@@ -3,8 +3,10 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../lib/db';
-import { galleryPhotos, listUploaded } from '../../lib/catalog';
+import { galleryPhotos, listAdminPhotos, listUploaded } from '../../lib/catalog';
+import { listAdminOrderPage, orderFilters } from '../../lib/admin-orders';
 import { customerPurchases } from '../../lib/customers';
+import { listOutboxPage } from '../../lib/mail-status';
 import { hashToken, newToken } from '../../lib/security';
 import { ADMIN_PHOTO_PAGE_SIZE, GALLERY_PAGE_SIZE, ORDER_PAGE_SIZE } from '../../lib/pagination';
 import { prices } from '../../lib/photos';
@@ -12,6 +14,43 @@ import sharp from 'sharp';
 import { makePreview, storePhoto, removePhoto } from '../../lib/photo-storage';
 const base=testOrigin;
 after(async()=>{await db.end();});
+
+test('each admin page reads its rows and total in one statement, including beyond the last page', async ({ mock }) => {
+  const photo = randomUUID(), order = randomUUID(), mail = randomUUID();
+  const email = `page-snapshot-${photo}@example.invalid`;
+  try {
+    await db.query("INSERT INTO photos(id,title,collection,description,width,height,prices) VALUES($1,$2,'Tests','Draft',100,100,$3)",
+      [photo, photo, prices]);
+    await db.query("INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount) VALUES($1,$2,$3,'Fixture','personal','Test','GBP',100)",
+      [order, photo, email]);
+    await db.query("INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body) VALUES($1,$2,$3,'Fixture','Test')", [mail, mail, email]);
+
+    const reads = mock.method(db, 'query');
+    try {
+      const pages = [
+        { id: photo, list: (page: number) => listAdminPhotos(page, ADMIN_PHOTO_PAGE_SIZE, { q: photo }) },
+        { id: order, list: (page: number) => listAdminOrderPage(orderFilters({ q: email }), page) },
+        { id: mail, list: (page: number) => listOutboxPage(email, page, false) },
+      ];
+      for (const { id, list } of pages) {
+        const before = reads.mock.callCount();
+        const populated = await list(1);
+        assert.equal(reads.mock.callCount(), before + 1);
+        assert.equal(populated.total, 1);
+        assert.deepEqual(populated.items.map(item => item.id), [id]);
+        const empty = await list(2);
+        assert.equal(reads.mock.callCount(), before + 2);
+        assert.equal(empty.total, 1);
+        assert.deepEqual(empty.items, []);
+      }
+    } finally { reads.mock.restore(); }
+  } finally {
+    await db.query('DELETE FROM email_outbox WHERE id=$1', [mail]);
+    await db.query('DELETE FROM orders WHERE id=$1', [order]);
+    await db.query('DELETE FROM photos WHERE id=$1', [photo]);
+  }
+});
+
 test('public gallery pages are bounded and publication changes are visible on the next request',async()=>{
  const previous=process.env.LOCAL_CATALOG;process.env.LOCAL_CATALOG='1';
  const ids:string[]=Array.from({length:GALLERY_PAGE_SIZE+1},()=>randomUUID());
@@ -64,6 +103,9 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   const adminHtml=await (await fetch(base+'/admin',{headers:{Cookie:`timurs_admin=${adminSession}`}})).text();
   assert.equal((adminHtml.match(/class="admin-photo"/g)??[]).length,ADMIN_PHOTO_PAGE_SIZE);
   assert.ok(adminHtml.includes('Next page'));
+  assert.match(adminHtml, /Page 1 of 2/);
+  assert.ok(adminHtml.includes(`>${photoIds.length} photos</p>`));
+  assert.match(adminHtml, /aria-label="Page 1" aria-current="page"/);
   assert.ok(!adminHtml.includes('class="photo-form"'));
   assert.ok(adminHtml.includes('aria-label="Edit Pagination fixture"'));
   // Pin an older published item, then add a newer one to the public collection.
@@ -80,6 +122,8 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
     headers: { Cookie: 'timurs_admin=' + adminSession },
   })).text();
   assert.equal((filteredHtml.match(/class="admin-photo"/g) ?? []).length, 2);
+  assert.match(filteredHtml, />2 matching photos<\/p>/);
+  assert.doesNotMatch(filteredHtml, /class="pagination numbered-pagination"/);
   const pinnedCard = filteredHtml.split('<article class="admin-photo"').slice(1)
     .find(card => card.includes('/admin/photos/' + photoIds[0]));
   assert.match(pinnedCard ?? '', /class="admin-photo-lead">Lead photo<\/strong>/);
@@ -110,10 +154,22 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
     const lastPage = await listUploaded(false, 2, ADMIN_PHOTO_PAGE_SIZE, { sort: 'edited', direction });
     assert.deepEqual(lastPage.items.map(photo => photo.id), [photoIds[4]]);
   }
-  const oldestHtml = await (await fetch(base + '/admin?sort=published&direction=oldest', {
+  const collectionQuery = 'q=Pagination&sort=published&direction=oldest';
+  const oldestHtml = await (await fetch(base + '/admin?' + collectionQuery, {
     headers: { Cookie: 'timurs_admin=' + adminSession },
   })).text();
-  assert.match(oldestHtml, /href="\/admin\?sort=published&amp;direction=oldest&amp;page=2"/);
+  assert.match(oldestHtml, /aria-label="Page 2"[^>]+href="\/admin\?q=Pagination&amp;sort=published&amp;direction=oldest&amp;page=2"/);
+  const lastCollectionPage = await fetch(base + '/admin?' + collectionQuery + '&page=2', {
+    headers: { Cookie: 'timurs_admin=' + adminSession },
+  });
+  const lastCollectionHtml = await lastCollectionPage.text();
+  assert.match(lastCollectionHtml, /Page 2 of 2/);
+  assert.ok(lastCollectionHtml.includes(`>${photoIds.length} matching photos</p>`));
+  const noPhotos = await (await fetch(base + '/admin?q=missing-pagination-fixture', {
+    headers: { Cookie: 'timurs_admin=' + adminSession },
+  })).text();
+  assert.match(noPhotos, />0 matching photos<\/p>/);
+  assert.doesNotMatch(lastCollectionHtml, /Next page/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
   assert.match((await lead(photoIds[2], 'set')).headers.get('location') ?? '', /lead=unavailable/);
   assert.equal((await galleryPhotos()).items[0].slug, `photo-${photoIds[0]}`);
@@ -130,8 +186,8 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
   await db.query('INSERT INTO customer_accounts(email) VALUES($1)',[email]);
   await db.query("INSERT INTO customer_sessions(token_hash,email,kind,expires_at) VALUES($1,$2,'account',now()+interval '5 minutes')",[hashToken(session),email]);
   const ids=Array.from({length:ORDER_PAGE_SIZE+1},()=>randomUUID());
-  for(const [index,id] of ids.entries()) await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at)
-    VALUES($1,$2,$3,'Paged purchase snapshot','personal','TEST licence','GBP',1500,'paid',now()+$4*interval '1 second')`,[id,photoIds[0],email,index]);
+  for(const [index,id] of ids.entries()) await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at,buyer_label)
+    VALUES($1,$2,$3,'Paged purchase snapshot','personal','TEST licence','GBP',1500,'paid',now()+$4*interval '1 second','returning_guest')`,[id,photoIds[0],email,index]);
   await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at)
     VALUES($1,$2,$3,'Other buyer secret','personal','TEST licence','GBP',1500,'paid',now())`,[randomUUID(),photoIds[0],other]);
   const archivedId = randomUUID();
@@ -140,11 +196,24 @@ test('paged catalogue and verified history stay bounded, ordered and private', a
     VALUES($1,$2,$3,'Archived test purchase','personal','TEST licence','GBP',1500,'paid',now()-interval '1 day',now())`,
     [archivedId, photoIds[2], email]);
   const headers = { Cookie: 'timurs_admin=' + adminSession };
+  const allOrders = await (await fetch(base + '/admin/orders', { headers })).text();
+  assert.ok(allOrders.includes(`>${ids.length + 1} orders</p>`));
+  const orderQuery = `q=${encodeURIComponent(email)}&buyer=returning_guest`;
+  const matchingOrders = await (await fetch(base + '/admin/orders?' + orderQuery, { headers })).text();
+  assert.match(matchingOrders, /Page 1 of 2/);
+  assert.ok(matchingOrders.includes(`href="/admin/orders?${orderQuery.replace('&', '&amp;')}&amp;page=2"`));
+  const finalOrders = await fetch(base + '/admin/orders?' + orderQuery + '&page=2', { headers });
+  const finalOrdersHtml = await finalOrders.text();
+  assert.match(finalOrdersHtml, /Page 2 of 2/);
+  assert.ok(finalOrdersHtml.includes(`>${ids.length} matching orders</p>`));
+  assert.equal((finalOrdersHtml.match(/class="catalogue-message order-record"/g) ?? []).length, 1);
+  const attention = await (await fetch(base + '/admin/orders?' + orderQuery + '&filter=attention', { headers })).text();
+  assert.doesNotMatch(attention, /class="pagination numbered-pagination"/);
   const byReference = await (await fetch(base + '/admin/orders?q=' + ids[0], { headers })).text();
   assert.ok(byReference.includes(ids[0]));
   assert.ok(!byReference.includes(ids[1]));
   const archived = await (await fetch(base + '/admin/orders?q=' + archivedId, { headers })).text();
-  assert.match(archived, /No orders match this search/);
+  assert.match(archived, />0 matching orders<\/p>/);
   assert.doesNotMatch(archived, /Archived test purchase/);
   const byEmail = await (await fetch(base + '/admin/orders?q=' + encodeURIComponent(other.toUpperCase()), { headers })).text();
   assert.ok(byEmail.includes('Other buyer secret'));

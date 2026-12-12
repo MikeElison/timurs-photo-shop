@@ -1,9 +1,10 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { requireAdmin } from '../../../lib/admin-access';
-import { db } from '../../../lib/db';
-import { mailAttentionCount, mailNeedsAttention, outboxPreviewBody, retryableMail } from '../../../lib/mail-status';
+import { adminSearch } from '../../../lib/admin-search';
+import { listOutboxPage, mailAttentionCount, outboxHref, outboxPath } from '../../../lib/mail-status';
 import { isStagingRuntime } from '../../../lib/security';
-import { pageOf, parsePage } from '../../../lib/pagination';
+import { MAIL_PAGE_SIZE, pageCount, parsePage } from '../../../lib/pagination';
 import Pagination from '../../../components/Pagination';
 import { buyerLabelFilter, buyerLabels } from '../../../lib/buyer-labels';
 
@@ -30,24 +31,27 @@ const notices = new Map([
   ['no-warning', 'This email has no active warning to dismiss.'],
 ]);
 
-export default async function Mail({ searchParams }: { searchParams: Promise<{ page?: string; notice?: string }> }) {
+function OutboxViewFields({ q, page }: { q: string; page: number }) {
+  return <>
+    {q && <input type="hidden" name="q" value={q} />}
+    {page > 1 && <input type="hidden" name="page" value={page} />}
+  </>;
+}
+
+export default async function Mail({ searchParams }: { searchParams: Promise<{ page?: string; notice?: string; q?: string }> }) {
   await requireAdmin();
   const params = await searchParams;
   const notice = params.notice && notices.get(params.notice);
-  const page = parsePage(params.page), size = 25;
+  const q = adminSearch(params.q);
+  const page = parsePage(params.page);
   const staging = isStagingRuntime();
-  const [attention, result] = await Promise.all([
+  const [attention, { items: messages, total: totalEmails }] = await Promise.all([
     mailAttentionCount(),
-    db.query(`SELECT email_outbox.id,recipient,subject,${outboxPreviewBody(staging)} AS body,
-      email_outbox.created_at,delivered_at,transport,attempts,next_attempt_at,
-      failed_at,failure_code,lease_until>now() AS processing, (${mailNeedsAttention}) AS needs_attention,
-      receipt_pdf IS NOT NULL AS has_receipt, (${retryableMail}) AS can_retry, buyer.buyer_label, receipt_order_id,
-      buyer.archived_at IS NOT NULL AS order_archived
-      FROM email_outbox LEFT JOIN orders buyer ON buyer.id=receipt_order_id
-      ORDER BY needs_attention DESC, coalesce(warning_dismissed_at, email_outbox.created_at) DESC,email_outbox.id LIMIT $1 OFFSET $2`,
-    [size + 1, (page - 1) * size]),
+    listOutboxPage(q, page, staging),
   ]);
-  const messages = pageOf(result.rows, page, size);
+  const totalPages = pageCount(totalEmails, MAIL_PAGE_SIZE);
+  if (page > totalPages) redirect(outboxHref(q, totalPages, params.notice ?? ''));
+  const emailCount = `${totalEmails.toLocaleString('en-GB')}${q ? ' matching' : ''} ${totalEmails === 1 ? 'email' : 'emails'}`;
   return <section className="admin">
     <Link href="/admin">← Administration</Link>
     <h1>Private email outbox</h1>
@@ -56,16 +60,23 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
       : 'This outbox shows delivery status and previews of local test messages.'}</p>
     {attention > 0 && <aside className="mail-attention" aria-label="Email needs attention">
       <h2>{attention} {attention === 1 ? 'email needs' : 'emails need'} attention</h2>
-      <p>Check the highlighted messages below. Automatic delivery has stopped for these messages.</p>
-      {page !== 1 && <Link href="/admin/mail">See the first page of email problems</Link>}
+      <p>Automatic delivery has stopped for these messages. They appear first in the full outbox.</p>
+      {(q || page > 1) && <Link href={outboxPath}>View all email problems</Link>}
     </aside>}
     {notice && <p role="status">{notice}</p>}
-    <form className="mail-actions mail-refresh" action="/admin/mail" method="get">
-      {page > 1 && <input type="hidden" name="page" value={page}/>}
+    <form className="admin-search" action={outboxPath} method="get" role="search" aria-label="Find emails">
+      <div className="admin-search-fields">
+        <label>Recipient email<input key={q} type="search" name="q" maxLength={254} defaultValue={q} /></label>
+        <button className="primary-button" type="submit">Find emails</button>
+      </div>
+      {q && <Link href={outboxPath}>Clear search</Link>}
+    </form>
+    <p role="status" aria-atomic="true">{emailCount}</p>
+    <form className="mail-actions mail-refresh" action={outboxPath} method="get">
+      <OutboxViewFields q={q} page={page} />
       <button className="secondary-button" type="submit">Refresh delivery status</button>
     </form>
-    {!messages.items.length && <p>No messages on this page.</p>}
-    {messages.items.map(message => {
+    {messages.map(message => {
       const failed = !message.delivered_at && message.failed_at;
       const state = failed ? (message.needs_attention ? 'Needs attention' : 'Warning dismissed') : message.delivered_at
         ? message.transport === 'local' ? (staging ? 'Saved in test outbox' : 'Saved locally') : 'Accepted by email provider'
@@ -78,10 +89,12 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
         {(canRetry || message.needs_attention) && <div className="mail-actions">
           {canRetry && <form action="/admin/mail/retry" method="post">
             <input type="hidden" name="messageId" value={message.id}/>
+            <OutboxViewFields q={q} page={page} />
             <button className="primary-button">Retry this email</button>
           </form>}
           {message.needs_attention && <form action="/admin/mail/dismiss" method="post">
             <input type="hidden" name="messageId" value={message.id}/>
+            <OutboxViewFields q={q} page={page} />
             <button className="secondary-button">Dismiss warning</button>
           </form>}
         </div>}
@@ -96,6 +109,6 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
         {message.body !== null && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</pre>}
       </article>;
     })}
-    <Pagination page={page} hasNext={messages.hasNext} path="/admin/mail"/>
+    <Pagination page={page} totalPages={totalPages} path={outboxPath} query={q ? { q } : undefined} />
   </section>;
 }
