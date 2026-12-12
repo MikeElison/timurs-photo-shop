@@ -66,13 +66,17 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         </div>
         {order.photo_collection && <p className="order-collection">{order.photo_collection}</p>}
         <p>{money(order.amount, order.currency)} · {order.licence === 'personal' ? 'Personal licence' : 'Commercial licence'}</p>
-        <dl className="order-facts">
-          <div><dt>Buyer</dt><dd>{order.email}</dd></div>
-          {order.status === 'paid' && <div><dt>Buyer type</dt><dd>{order.buyer_label ? buyerLabels[order.buyer_label] : 'Not recorded'}</dd></div>}
-          <div><dt>Order reference</dt><dd>{order.id}</dd></div>
-          <div><dt>Started</dt><dd><time dateTime={order.created_at.toISOString()}>{ukTime.format(order.created_at)}</time></dd></div>
-          {order.paid_at && <div><dt>Paid</dt><dd><time dateTime={order.paid_at.toISOString()}>{ukTime.format(order.paid_at)}</time></dd></div>}
-        </dl>
+        <div className="order-summary">
+          <dl className="order-facts order-details">
+            <div><dt>Buyer</dt><dd>{order.email}</dd></div>
+            {order.status === 'paid' && <div><dt>Buyer type</dt><dd>{order.buyer_label ? buyerLabels[order.buyer_label] : 'Not recorded'}</dd></div>}
+            <div><dt>Order reference</dt><dd>{order.id}</dd></div>
+          </dl>
+          <dl className="order-facts order-times">
+            <div><dt>Started</dt><dd><time dateTime={order.created_at.toISOString()}>{ukTime.format(order.created_at)}</time></dd></div>
+            {order.paid_at && <div><dt>Paid</dt><dd><time dateTime={order.paid_at.toISOString()}>{ukTime.format(order.paid_at)}</time></dd></div>}
+          </dl>
+        </div>
         {order.payment_issue && <p>{paymentIssues[order.payment_issue]}</p>}
         {order.status === 'expired' && <p>{order.checkout_rejected
           ? 'Stripe declined to start this checkout. No session was created. The buyer can start a new checkout.'

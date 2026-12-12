@@ -94,6 +94,10 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
 .order-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .7rem 1.3rem; }
 .order-facts dt { font-weight: bold; font-size: .85em; }
 .order-facts dd { margin: .2rem 0 0; }
+.order-summary { display: flex; flex-wrap: wrap; align-items: start; gap: .7rem 1.3rem; margin-block: 1rem; }
+.order-summary > dl { margin: 0; min-width: 0; }
+.order-details { flex: 1 1 34rem; }
+.order-times { display: flex; flex-wrap: wrap; }
 .order-actions { font-size: .9em; color: #53645c; }
 .order-actions button { width: auto; min-height: 44px; padding: .6rem 1rem; }
 

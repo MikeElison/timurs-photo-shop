@@ -131,6 +131,31 @@ test('Orders supports a direct page jump and fits numbered links at 320px', asyn
   }
 });
 
+test('Orders keeps Started and Paid together as the card wraps', async () => {
+  const context = await browser.newContext();
+  try {
+    await context.addCookies([{ name: 'timurs_admin', value: adminSession, url: testOrigin }]);
+    const page = await context.newPage();
+    await page.goto(`${testOrigin}/admin/orders?q=${guestOrder}`);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const dates = page.locator('article dl').filter({ hasText: 'Started' });
+    assert.deepEqual(await dates.locator('dt').allTextContents(), ['Started', 'Paid']);
+    for (const width of [320, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [started, paid] = await Promise.all([
+        dates.getByText('Started', { exact: true }).boundingBox(), dates.getByText('Paid', { exact: true }).boundingBox(),
+      ]);
+      assert.ok(started && paid);
+      if (width === 320 && paid.y > started.y) assert.equal(paid.x, started.x);
+      else {
+        assert.equal(paid.y, started.y, `Both dates should share a row at ${width}px`);
+        assert.ok(paid.x > started.x);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+  } finally { await context.close(); }
+});
+
 test('Clear search resets both the email outbox results and unsent text', async () => {
   const messageId = randomUUID();
   const recipient = 'outbox-search-check@example.invalid';
