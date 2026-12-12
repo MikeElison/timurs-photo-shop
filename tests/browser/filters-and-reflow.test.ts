@@ -56,6 +56,24 @@ test('selecting a buyer type immediately filters Orders', async () => {
   } finally { await context.close(); }
 });
 
+test('Clear search and buyer filter resets Orders results and unsent search text', async () => {
+  const context = await browser.newContext();
+  try {
+    await context.addCookies([{ name: 'timurs_admin', value: adminSession, url: testOrigin }]);
+    const page = await context.newPage();
+    await page.goto(`${testOrigin}/admin/orders?q=${encodeURIComponent(email)}&buyer=first_guest`);
+    await page.getByText('1 matching order', { exact: true }).waitFor();
+    const input = page.getByRole('searchbox', { name: 'Order reference or buyer email' });
+    await input.fill('unsent@example.invalid');
+    await page.getByRole('link', { name: 'Clear search and buyer filter' }).click();
+    await page.waitForURL(url => !url.searchParams.has('q') && !url.searchParams.has('buyer'));
+    await page.getByText('2 orders', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Returning guest order', exact: true }).waitFor();
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await page.getByLabel('Buyer type').inputValue(), '');
+  } finally { await context.close(); }
+});
+
 test('CSV uses the visible selection even before submitting the filter and with JavaScript disabled', async () => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   try {

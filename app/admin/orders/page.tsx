@@ -44,7 +44,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     <form className="admin-search admin-filters" action={ordersPath} role="search" aria-label="Find orders">
       {attentionOnly && <input type="hidden" name="filter" value="attention" />}
       <div className="admin-search-fields">
-        <label>Order reference or buyer email<input type="search" name="q" maxLength={254} defaultValue={q} /></label>
+        <label>Order reference or buyer email<input key={q ?? ''} type="search" name="q" maxLength={254} defaultValue={q} /></label>
         <button type="submit" className="primary-button">Find orders</button>
       </div>
       <CollectionSelect name="buyer" label="Buyer type" value={buyer}>

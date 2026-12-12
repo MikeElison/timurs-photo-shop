@@ -113,6 +113,26 @@ No automatic migration or deletion of existing originals occurs. Keeping existin
 
 Each upload has a unique object prefix. Conditional writes prevent overwrites. If writing the preview fails, the newly written original is removed when possible, without deleting another upload. A timeout/crash or an uncertain database response may leave unreferenced objects; retaining them is safer than deleting an original that might have been committed. Reconcile against recorded database locations before deleting orphan prefixes. Never enable a blanket lifecycle deletion rule on originals: paid repeat downloads may depend on them.
 
+### Report untracked uploads
+
+After starting local PostgreSQL and applying the current migrations, run `npm run photos:report-untracked -- --local` from the project directory. This scans local photo directories and, when `PHOTO_STORAGE=s3`, the configured development bucket. From the deployed Render staging web service Shell, use `npm run photos:report-untracked -- --staging` to scan the staging bucket against the staging catalogue.
+
+The report lists photo locations and asset names. It compares each location with all catalogue rows, including drafts and retired photos awaiting file removal. It reads the current S3 objects under `photos/` and excludes temporary `raw-incoming/` objects and older object versions. It reads no image contents and changes no files or records. A save in progress can temporarily appear untracked. Rerun the report after uploads finish before considering cleanup.
+
+For the S3 report only, add this entry to the `Statement` array in the relevant IAM identity's existing policy. Replace `YOUR-BUCKET` with the development or staging bucket name. The resource is the bucket ARN and the condition limits listing to requests for `photos/`. [AWS prefix-scoped listing](https://docs.aws.amazon.com/AmazonS3/latest/userguide/amazon-s3-policy-keys.html#example-bucket-policies-condition-key-2)
+
+```json
+{
+  "Sid": "ReportUntrackedPhotoUploads",
+  "Effect": "Allow",
+  "Action": "s3:ListBucket",
+  "Resource": "arn:aws:s3:::YOUR-BUCKET",
+  "Condition": {
+    "StringEquals": { "s3:prefix": "photos/" }
+  }
+}
+```
+
 The current app is still development-only. Production HTTPS/authentication, deployed PostgreSQL, real email delivery, monitoring, restore drills and final customer policies remain later milestones.
 
 References: [AWS Block Public Access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html), [AWS conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), [S3 API permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html), [Cloudflare S3 setup](https://developers.cloudflare.com/r2/get-started/s3/).

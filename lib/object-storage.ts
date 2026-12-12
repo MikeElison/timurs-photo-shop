@@ -1,7 +1,7 @@
 import { previewFilename, previewSizes, type PreviewSize, type PreviewVariants } from './responsive-previews';
 import { randomUUID } from 'node:crypto';
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, CopyObjectCommand,
-  GetBucketVersioningCommand, ListObjectVersionsCommand, DeleteObjectsCommand } from '@aws-sdk/client-s3';
+  GetBucketVersioningCommand, ListObjectVersionsCommand, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { isPhotoId } from './catalog-validation';
 
@@ -11,6 +11,7 @@ export type StagedPhotoObject = {
   type: 'image/jpeg' | 'image/png' | 'application/octet-stream';
 };
 type PhotoObjectVersion = { Key: string; VersionId: string };
+const bucketName = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 export const LOCAL_STORAGE: StorageLocation = { backend: 'local' };
 export function storageLocation(id: string, value: StorageLocation = LOCAL_STORAGE): StorageLocation {
   if (!isPhotoId(id)) throw new Error('Invalid photo identifier.');
@@ -18,7 +19,7 @@ export function storageLocation(id: string, value: StorageLocation = LOCAL_STORA
     throw new Error('Staging requires objects in its configured private bucket.');
   }
   if (value?.backend === 'local') return value;
-  if (value?.backend !== 's3' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value.bucket) || !value.prefix.startsWith(`photos/${id}/`) || !isPhotoId(value.prefix.slice(`photos/${id}/`.length))) throw new Error('Invalid photo storage location.');
+  if (value?.backend !== 's3' || !bucketName.test(value.bucket) || !value.prefix.startsWith(`photos/${id}/`) || !isPhotoId(value.prefix.slice(`photos/${id}/`.length))) throw new Error('Invalid photo storage location.');
   return value;
 }
 export function uploadStorage(id: string): StorageLocation {
@@ -117,6 +118,23 @@ export class ObjectPhotoStore {
   async remove(location: Extract<StorageLocation, { backend: 's3' }>, sizes: readonly PreviewSize[] = []) {
     const names = ['original', previewFilename(), ...sizes.map(previewFilename)];
     await Promise.all(names.map(name => this.delete(location.bucket, `${location.prefix}/${name}`)));
+  }
+  async *listPhotoObjectKeys(bucket: string) {
+    if (!bucketName.test(bucket)) throw new Error('Invalid photo bucket name.');
+    let cursor: string | undefined;
+    const seenCursors = new Set<string>();
+    for (;;) {
+      const page = await this.withinDeadline(abortSignal => this.client.send(new ListObjectsV2Command({
+        Bucket: bucket, Prefix: 'photos/', ContinuationToken: cursor,
+      }), { abortSignal }));
+      for (const { Key } of page.Contents ?? []) if (Key) yield Key;
+      if (!page.IsTruncated) return;
+      if (!page.NextContinuationToken || seenCursors.has(page.NextContinuationToken)) {
+        throw new Error('Could not complete the photo object listing.');
+      }
+      cursor = page.NextContinuationToken;
+      seenCursors.add(cursor);
+    }
   }
   async versionsForRemoval(location: Extract<StorageLocation, { backend: 's3' }>): Promise<PhotoObjectVersion[] | null> {
     const bucket = location.bucket;
