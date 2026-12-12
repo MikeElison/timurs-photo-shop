@@ -1,4 +1,5 @@
 import { stagingAccess, stagingDatabase } from './staging-config.mjs';
+import { validateStagingMailSettings } from './mail-test-recipients.mjs';
 
 const env = process.env;
 if (!stagingAccess()) throw new Error('Configure STAGING_MODE=1, an HTTPS APP_URL and STAGING_ACCESS_PASSWORD (64 lowercase hex characters).');
@@ -16,8 +17,5 @@ if (env.S3_ENDPOINT) {
 if (!/^sk_test_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY ?? '') || !env.STRIPE_WEBHOOK_SECRET?.startsWith('whsec_')) {
   throw new Error('Staging requires a Stripe sandbox secret key and endpoint signing secret.');
 }
-if (env.MAIL_TRANSPORT !== 'resend' || !env.RESEND_API_KEY?.startsWith('re_') ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.MAIL_TEST_RECIPIENT?.trim() ?? '')) {
-  throw new Error('Configure Resend and one development inbox for staging mail.');
-}
+validateStagingMailSettings(env);
 console.log('Staging settings passed format checks.');

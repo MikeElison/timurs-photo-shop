@@ -4,13 +4,13 @@ Allow about 35–45 minutes. Sit together and follow one photograph from upload 
 
 ## Who uses which computer
 
-- **Timurs runs Admin on his computer.** Open the staging URL in his browser. Help him sign in to the shop’s admin area once and then hand him the controls. For this demonstration, Michael can open the one-use link for his approved staging administrator address in that Admin browser and confirm it there. Michael can keep his mailbox open on his own computer. Timurs can use his own address if it has been approved in staging and the link can be retrieved through the private outbox from an existing admin session.
+- **Timurs runs Admin on his computer.** Open staging, choose **Admin** and request a link for Timurs’s approved address. He opens the link from his inbox and confirms sign-in. If Michael is the only authorised administrator during the demo, he can run Admin on his computer.
 - **Michael runs Customer on his computer.** Open the same staging URL, enter the staging password, and begin signed out of the shop. The staging password gives access to the demo site. Admin sign-in and customer sign-in are separate.
 - **One-computer fallback.** Use two separate browser profiles, or a normal and a private window. Label them Admin and Customer. Two ordinary tabs in the same profile share the shop’s sign-in state.
 
 ## Decide where the demo emails will go
 
-Staging sends real email through Resend only when the recipient is the exact configured test inbox. If that is Michael’s email, he receives the eligible messages addressed to that email, whichever computer requests them. Messages addressed to other test buyers appear in **Admin → Email outbox**. The shop keeps each message under its original recipient address.
+Staging sends real email through Resend to the approved test inboxes. Michael and Timurs can each use their own address once both are configured. Use an address ending in `.invalid` to open a disposable customer's test message and links from **Admin → Email outbox**. The shop keeps each message under its original recipient address.
 
 For the full guest-to-account demonstration, use a fresh address such as `timurs-demo-YYYYMMDD@example.invalid` for **Customer**. Use it unchanged at checkout, for guest recovery, and when creating the account. When Timurs sees its message in the outbox, copy the full link shown and open it in Michael’s Customer browser. The PDF is available in the outbox once the worker has prepared it. A new browser window alone cannot make an existing buyer address eligible for account creation again.
 
@@ -46,7 +46,7 @@ If Michael’s configured inbox has never been used to create a staging customer
 1. In **Customer**, stay signed out and open the first demo photograph. Select **GBP** and **Personal**. Expand **Read the Personal licence draft**, tick the acceptance box, enter the chosen buyer email and select **Buy licence**.
 2. On Stripe’s test Checkout page, show that the title, licence and amount match. Use card `4242 4242 4242 4242`, a future expiry and any three-digit CVC. Use sandbox details throughout. [Stripe test card instructions](https://docs.stripe.com/testing#how-to-use-test-cards)
 3. In **Admin → Orders**, use **Find orders** and the demo buyer email if needed. Show the photo title, **Paid** status, amount, order reference and recorded licence on the newest order.
-4. Open the purchase email in Michael’s configured inbox if it was addressed there. For a disposable buyer, Timurs opens **Email outbox**, finds the message to that buyer and chooses **Download PDF receipt**. Use **Refresh delivery status** if it is still queued. Show the photo title, collection, amount and licence in the PDF.
+4. Open the purchase email in the buyer’s inbox if it is approved for real delivery. For a disposable buyer, open **Email outbox**, find the message to that buyer and choose **Download PDF receipt**. Use **Refresh delivery status** if it is still queued. Show the photo title, collection, amount and licence in the PDF.
 5. Open the purchase-access link in **Customer** and choose **Download original**. Open the downloaded file beside the gallery preview. Show the watermark on the preview and the size and quality of the downloaded original. Keep the order reference handy for the next steps.
 
 **What Timurs should see.** The buyer gets the private download and a receipt even though they checked out as a guest.

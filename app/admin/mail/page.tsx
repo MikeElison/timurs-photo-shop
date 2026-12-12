@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireAdmin } from '../../../lib/admin-access';
 import { db } from '../../../lib/db';
-import { mailAttentionCount, mailNeedsAttention, retryableMail } from '../../../lib/mail-status';
+import { mailAttentionCount, mailNeedsAttention, outboxPreviewBody, retryableMail } from '../../../lib/mail-status';
 import { isStagingRuntime } from '../../../lib/security';
 import { pageOf, parsePage } from '../../../lib/pagination';
 import Pagination from '../../../components/Pagination';
@@ -16,7 +16,7 @@ const failureMessages: Record<string, string> = {
   retry_window_closed: 'The provider’s retry window closed. Check its activity before arranging fresh access.',
   provider_configuration: 'The provider refused the sender, credentials or permissions. Check the email setup before retrying.',
   provider_rejected: 'The provider rejected this email. Check the address and provider activity before retrying.',
-  test_recipient_changed: 'This recipient no longer matches the configured development inbox.',
+  test_recipient_changed: 'This recipient is no longer on the approved test email list.',
   receipt_unavailable: 'The paid order for the receipt is unavailable.',
   provider_rate_limit: 'The email provider is limiting requests.',
   provider_unavailable: 'The email provider is temporarily unavailable.',
@@ -35,9 +35,11 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
   const params = await searchParams;
   const notice = params.notice && notices.get(params.notice);
   const page = parsePage(params.page), size = 25;
+  const staging = isStagingRuntime();
   const [attention, result] = await Promise.all([
     mailAttentionCount(),
-    db.query(`SELECT email_outbox.id,recipient,subject,body,email_outbox.created_at,delivered_at,transport,attempts,next_attempt_at,
+    db.query(`SELECT email_outbox.id,recipient,subject,${outboxPreviewBody(staging)} AS body,
+      email_outbox.created_at,delivered_at,transport,attempts,next_attempt_at,
       failed_at,failure_code,lease_until>now() AS processing, (${mailNeedsAttention}) AS needs_attention,
       receipt_pdf IS NOT NULL AS has_receipt, (${retryableMail}) AS can_retry, buyer.buyer_label, receipt_order_id,
       buyer.archived_at IS NOT NULL AS order_archived
@@ -49,7 +51,9 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
   return <section className="admin">
     <Link href="/admin">← Administration</Link>
     <h1>Private email outbox</h1>
-    <p>The email worker sends messages and retries temporary failures. Keep the links in these test messages private.</p>
+    <p>The email worker sends messages and retries temporary failures. {staging
+      ? 'This outbox shows delivery status and previews for disposable customer addresses ending in .invalid.'
+      : 'This outbox shows delivery status and previews of local test messages.'}</p>
     {attention > 0 && <aside className="mail-attention" aria-label="Email needs attention">
       <h2>{attention} {attention === 1 ? 'email needs' : 'emails need'} attention</h2>
       <p>Check the highlighted messages below. Automatic delivery has stopped for these messages.</p>
@@ -64,7 +68,7 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
     {messages.items.map(message => {
       const failed = !message.delivered_at && message.failed_at;
       const state = failed ? (message.needs_attention ? 'Needs attention' : 'Warning dismissed') : message.delivered_at
-        ? message.transport === 'local' ? (isStagingRuntime() ? 'Saved in test outbox' : 'Saved locally') : 'Accepted by email provider'
+        ? message.transport === 'local' ? (staging ? 'Saved in test outbox' : 'Saved locally') : 'Accepted by email provider'
         : message.processing ? 'Sending' : message.attempts ? 'Waiting for retry' : 'Queued';
       const canRetry = failed && message.can_retry && (message.transport === 'local' || process.env.MAIL_TRANSPORT === 'resend');
       const buyer = buyerLabelFilter(message.buyer_label);
@@ -89,7 +93,7 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
         {state === 'Waiting for retry' && <p>Next attempt after <time dateTime={message.next_attempt_at.toISOString()}>{message.next_attempt_at.toUTCString()}</time></p>}
         {message.failure_code && <p>{failureMessages[message.failure_code] ?? 'Email delivery needs checking.'}</p>}
         {message.has_receipt && <p><a href={`/admin/mail/receipt/${message.id}`}>Download PDF receipt</a></p>}
-        <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</pre>
+        {message.body !== null && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</pre>}
       </article>;
     })}
     <Pagination page={page} hasNext={messages.hasNext} path="/admin/mail"/>

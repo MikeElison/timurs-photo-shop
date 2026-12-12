@@ -38,7 +38,7 @@ In the test shop, the initial purchase-access email link lasts 30 days. Account 
 
 ## Where staging email goes
 
-The shop has one configured staging test inbox. Messages for that exact address are eligible for real delivery through Resend. Messages for other test addresses stay in **Admin → Email outbox**. Use this to try checkout and account creation with a fresh test address even when the configured inbox already has a customer account. Open each link in the browser that is playing the correct role. The test inbox setting controls delivery, and the approved administrator list controls who can sign in to Admin.
+Staging sends real email through Resend to the approved test inboxes. Each authorised administrator requests a sign-in link using their own email address and opens it from that inbox. The same address can also be used for customer sign-in and purchases. The outbox shows delivery status for these emails and keeps private links for real addresses out of the shared view. To practise first-time checkout and account creation using **Admin → Email outbox**, use a fresh disposable address ending in `.invalid`, such as `demo-buyer@example.invalid`. Administrator access and test email delivery are configured separately.
 
 ## How the services fit together
 

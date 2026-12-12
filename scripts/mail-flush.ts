@@ -5,6 +5,7 @@ import { db } from '../lib/db';
 import { appOrigin } from '../lib/security';
 import { checkDuePayments } from '../lib/payment-recovery';
 import { stripePaymentClient, stripeSandboxKeyConfigured } from '../lib/stripe';
+import { validateStagingMailSettings } from './mail-test-recipients.mjs';
 
 const staging = process.env.STAGING_MODE === '1';
 if (!staging) nextEnv.loadEnvConfig(process.cwd(), true);
@@ -44,7 +45,8 @@ async function watchPayments() {
 try {
   appOrigin();
   if (staging) {
-    if (process.env.MAIL_TRANSPORT !== 'resend') throw new Error('Staging requires the Resend transport.');
+    // A malformed allowlist must not turn queued messages into delivery failures.
+    validateStagingMailSettings();
   } else if (process.env.LOCAL_CATALOG !== '1') throw new Error('Enable LOCAL_CATALOG=1 first.');
   if (watching) console.log('Email worker running. Press Ctrl+C to stop.');
   await Promise.all([processMail(), watching ? watchPayments() : undefined]);

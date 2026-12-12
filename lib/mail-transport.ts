@@ -2,6 +2,7 @@ import 'server-only';
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { mailTestRecipients } from '../scripts/mail-test-recipients.mjs';
 import { receiptFilename } from './receipt-pdf';
 
 export type MailTransport = 'local' | 'resend';
@@ -48,11 +49,11 @@ export async function sendMail(message: MailMessage, fetcher = fetch): Promise<s
     return null;
   }
 
-  const { RESEND_API_KEY, MAIL_TRANSPORT, MAIL_TEST_RECIPIENT } = process.env;
+  const { RESEND_API_KEY, MAIL_TRANSPORT } = process.env;
   if (MAIL_TRANSPORT !== 'resend' || !RESEND_API_KEY?.startsWith('re_') || !message.sender) {
     throw new MailDeliveryError('provider_configuration', false);
   }
-  if (message.recipient !== MAIL_TEST_RECIPIENT?.trim().toLowerCase()) {
+  if (!mailTestRecipients().includes(message.recipient)) {
     throw new MailDeliveryError('test_recipient_changed', false);
   }
   let response;

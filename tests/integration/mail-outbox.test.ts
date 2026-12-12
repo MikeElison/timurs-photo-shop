@@ -7,9 +7,22 @@ import { deliverOutbox } from '../../lib/outbox';
 import { MailDeliveryError, sendMail, type MailMessage } from '../../lib/mail-transport';
 import { queueMail } from '../../lib/queue-mail';
 import { hashToken, newToken } from '../../lib/security';
+import { outboxPreviewBody } from '../../lib/mail-status';
 
 const base = testOrigin;
 after(() => db.end());
+
+test('staging outbox previews an outbox-only test buyer and keeps older real mail bodies private', async () => {
+  const readPreviews = async (staging: boolean) => (await db.query(`SELECT id,${outboxPreviewBody(staging)} AS preview
+    FROM (VALUES
+      (1,'buyer@example.com','local','purchase:old','Earlier purchase for a real inbox'),
+      (2,'buyer@example.com','resend','purchase:new','Delivered purchase for a real inbox'),
+      (3,'buyer@example.invalid','local','purchase:fixture','Disposable buyer link'),
+      (4,'admin@example.invalid','local','login:fixture','Administrator sign-in link')
+    ) AS mail(id,recipient,transport,dedupe_key,body) ORDER BY id`)).rows.map(row => row.preview);
+  assert.deepEqual(await readPreviews(true), [null, null, 'Disposable buyer link', null]);
+  assert.deepEqual(await readPreviews(false), ['Earlier purchase for a real inbox', null, 'Disposable buyer link', 'Administrator sign-in link']);
+});
 
 test('dismissal clears only the selected warning and retains the failed message', async () => {
   const expired = randomUUID();
@@ -47,8 +60,8 @@ test('dismissal clears only the selected warning and retains the failed message'
              ($2,$4,$5,'Failed purchase warning fixture','Original purchase message',now()+interval '1 day',now(),'retries_exhausted')`,
     [expired, purchase, `login:${expired}`, `purchase:${purchase}`, email, subject]);
     await db.query("UPDATE email_outbox SET created_at=now()-interval '1 day' WHERE id=$1", [expired]);
-    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,delivered_at)
-      VALUES ($1,$2,$3,'Recently delivered fixture','Test only',now())`, [sent, sent, email]);
+    await db.query(`INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body,delivered_at,transport)
+      VALUES ($1,$2,$3,'Recently delivered fixture','Private provider fixture body',now(),'resend')`, [sent, sent, email]);
     assert.equal(await attention(), before + 2);
     const active = messageCard(await viewOutbox(), subject);
     assert.match(active, /class="catalogue-message mail-attention"/);
@@ -70,6 +83,9 @@ test('dismissal clears only the selected warning and retains the failed message'
     assert.match(messageCard(outbox, 'Failed purchase warning fixture'), /class="catalogue-message mail-attention"/);
     assert.ok(outbox.indexOf('Failed purchase warning fixture') < outbox.indexOf(subject));
     assert.ok(outbox.indexOf(subject) < outbox.indexOf('Recently delivered fixture'));
+    const delivered = messageCard(outbox, 'Recently delivered fixture');
+    assert.match(delivered, /Accepted by email provider/);
+    assert.doesNotMatch(delivered, /Private provider fixture body/);
     const refreshForm = (await viewOutbox('?page=2')).match(/<form[^>]*\bmail-refresh\b[\s\S]*?<\/form>/)?.[0];
     assert.ok(refreshForm);
     assert.match(refreshForm, /action="\/admin\/mail" method="get"/);
@@ -185,24 +201,29 @@ test('expired links are skipped and permanent refusals stop automatic delivery',
   }
 });
 
-test('Resend transport sends only the opted-in inbox, preserving PDF bytes and idempotency across attempts', async () => {
+test('Resend uses both approved inboxes and preserves PDF bytes and idempotency across attempts', async () => {
   const recipient = 'inbox@example.invalid';
-  const env = { MAIL_TRANSPORT: 'resend', MAIL_TEST_RECIPIENT: recipient, RESEND_API_KEY: 're_fixture' };
+  const second = 'second@example.invalid';
+  const env = { MAIL_TRANSPORT: 'resend', MAIL_TEST_RECIPIENTS: `${recipient}, SECOND@EXAMPLE.INVALID`,
+    RESEND_API_KEY: 're_fixture', MAIL_FROM: 'Timurs Photography <shop@mail.example.invalid>' };
   const previous = { ...process.env };
   Object.assign(process.env, env);
   const id = randomUUID();
   const pdf = Buffer.from('%PDF-test-only');
   const message: MailMessage = {
     id, recipient, subject: 'Test', body: 'Test receipt', created_at: new Date(), transport: 'resend',
-    sender: 'Timurs Photography <onboarding@resend.dev>', receipt_order_id: randomUUID(), receipt_pdf: pdf,
+    sender: env.MAIL_FROM, receipt_order_id: randomUUID(), receipt_pdf: pdf,
   };
   const client = await db.connect();
   try {
     await client.query('BEGIN');
     await queueMail(client, { dedupeKey: id, recipient, subject: 'Test', body: 'Test', validForSeconds: 600 });
+    await queueMail(client, { dedupeKey: `${id}-second`, recipient: second, subject: 'Test', body: 'Test', validForSeconds: 600 });
     await queueMail(client, { dedupeKey: `${id}-local`, recipient: 'other@example.invalid', subject: 'Test', body: 'Test', validForSeconds: 600 });
-    const result = await client.query('SELECT transport FROM email_outbox WHERE dedupe_key=ANY($1) ORDER BY dedupe_key', [[id, `${id}-local`]]);
-    assert.deepEqual(result.rows.map(row => row.transport), ['resend', 'local']);
+    const result = await client.query('SELECT transport,sender FROM email_outbox WHERE dedupe_key=ANY($1) ORDER BY dedupe_key',
+      [[id, `${id}-local`, `${id}-second`]]);
+    assert.deepEqual(result.rows, [{ transport: 'resend', sender: env.MAIL_FROM }, { transport: 'local', sender: null },
+      { transport: 'resend', sender: env.MAIL_FROM }]);
 
     const calls: string[] = [];
     const sendRequest: typeof fetch = async (url, options) => {
@@ -221,9 +242,16 @@ test('Resend transport sends only the opted-in inbox, preserving PDF bytes and i
     await assert.rejects(sendMail(message, sendRequest), { code: 'provider_rate_limit', retry: true, retryAfter: 60 });
     assert.equal(await sendMail(message, sendRequest), 'provider-accepted');
     assert.equal(calls[0], calls[1]);
+    assert.equal(await sendMail({ ...message, id: randomUUID(), recipient: second }, async (_url, options) => {
+      assert.deepEqual(JSON.parse(String(options?.body)).to, [second]);
+      return Response.json({ id: 'second-provider-accepted' });
+    }), 'second-provider-accepted');
     await assert.rejects(sendMail({ ...message, recipient: 'other@example.invalid' }, sendRequest), {
       code: 'test_recipient_changed', retry: false,
     });
+    assert.equal(calls.length, 2);
+    process.env.MAIL_TEST_RECIPIENTS = second;
+    await assert.rejects(sendMail(message, sendRequest), { code: 'test_recipient_changed', retry: false });
     assert.equal(calls.length, 2);
   } finally {
     await client.query('ROLLBACK').finally(() => client.release());
