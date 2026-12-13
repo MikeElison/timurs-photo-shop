@@ -181,6 +181,7 @@
   body > header nav a { padding-block: .45rem; }
   .collection-feature, .photo-detail { grid-template-columns: minmax(0, 1fr); }
   .collection-feature { gap: 1rem; }
+  .featured-photo-portrait { width: min(100%, 44svh, 33.6rem); }
   .collection-intro { margin-block: 1.55rem 2rem; }
   .collection-intro h1 { text-wrap: wrap; }
   .collection-intro-copy > p { max-width: 42ch; margin-block: .6rem .25rem; }

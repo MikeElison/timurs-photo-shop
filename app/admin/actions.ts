@@ -12,6 +12,7 @@ import { previewWidths } from '../../lib/responsive-previews';
 import { storageFailureKind } from '../../lib/object-storage';
 import { captureDetailsFromForm, hiddenOriginalSpecsFromForm } from '../../lib/photo-metadata';
 import { saveDirectPhotoDraft } from '../../lib/direct-photo-upload';
+import { logAdminAction } from '../../lib/admin-audit';
 export type ActionState = { message: string; conflict?: boolean; unconfirmed?: boolean };
 function failure(error: unknown): ActionState {
   if (error instanceof InputError) return { message: error.message };
@@ -39,12 +40,13 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
     }
     if (outcome === 'unconfirmed') return { message: 'Could not confirm the photo was saved.', unconfirmed: true };
     if (outcome !== 'saved') return { message: uploadConflicts[outcome], conflict: true };
+    logAdminAction('draft_saved', admin, attemptId);
   } catch (error) { return failure(error); }
   refresh();
   redirect('/admin?saved=upload', RedirectType.replace);
 }
 export async function updatePhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
-  await requireAdmin(true);
+  const admin = await requireAdmin(true);
   const status = form.get('status');
   try {
     const id = form.get('id');
@@ -76,6 +78,7 @@ export async function updatePhoto(_previous: ActionState, form: FormData): Promi
       [id, fields.title, fields.collection, fields.description, fields.prices, status === 'published', Number(revision),
         fields.imageDescription, form.has('imageDescription'), captureDetailsFromForm(form), hiddenOriginalSpecsFromForm(form)]);
     if (!result.rowCount) return editConflict;
+    logAdminAction('photo_saved', admin, id);
   } catch (error) { return failure(error); }
   refresh();
   const view = collectionView(Object.fromEntries(form));

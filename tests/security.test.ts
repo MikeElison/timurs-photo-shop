@@ -5,6 +5,7 @@ import { hashToken,newToken,validToken,normalizeEmail,shopHeaders,hasStagingAcce
 import { stagingAccess, stagingDatabase } from '../scripts/staging-config.mjs';
 import { stripeConfigured,stripeClient } from '../lib/stripe';
 import nextConfig from '../next.config';
+import { shopContentPolicy } from '../lib/browser-security';
 test('email matching trims surrounding spaces without merging aliases or embedded whitespace',()=>{
  assert.equal(normalizeEmail('  Buyer@Example.com  '),'buyer@example.com');
  assert.notEqual(normalizeEmail('buyer+photo@example.com'),normalizeEmail('buyer@example.com'));
@@ -71,4 +72,12 @@ test('development request logs omit URLs that can contain searched email address
  assert.equal(ignored('/admin/mail/status'), false);
  assert.equal(ignored('/downloads/' + newToken()), true);
  assert.equal(ignored('/api/downloads/' + newToken()), true);
+});
+
+test('HTTPS browser policy limits scripts and lets direct uploads reach the configured S3 region', () => {
+ const header = shopContentPolicy('fixture-nonce', { NODE_ENV: 'production', PHOTO_STORAGE: 's3', S3_REGION: 'eu-west-2' });
+ assert.match(header, /script-src 'self' 'nonce-fixture-nonce' 'strict-dynamic'/);
+ assert.match(header, /frame-ancestors 'none'/);
+ assert.match(header, /connect-src 'self' https:\/\/s3\.eu-west-2\.amazonaws\.com/);
+ assert.doesNotMatch(header, /unsafe-inline|unsafe-eval/);
 });

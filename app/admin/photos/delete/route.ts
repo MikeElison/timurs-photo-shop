@@ -5,9 +5,10 @@ import { isPhotoId, parsePhotoRevision } from '../../../../lib/catalog-validatio
 import { smallForm } from '../../../../lib/http-form';
 import { deleteUnsoldPhoto } from '../../../../lib/photo-deletion';
 import { appOrigin } from '../../../../lib/security';
+import { logAdminAction } from '../../../../lib/admin-audit';
 
 export async function POST(request: Request) {
-  await requireAdmin(true);
+  const admin = await requireAdmin(true);
   let form: FormData;
   try { form = await smallForm(request); }
   catch { return new Response('Invalid photo deletion request.', { status: 400 }); }
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
   const result = await deleteUnsoldPhoto(id, revision);
   const view = collectionView(Object.fromEntries(form));
   if (result === 'done' || result === 'retry') {
+    logAdminAction(result === 'done' ? 'photo_deleted' : 'photo_deletion_pending', admin, id);
     revalidatePath('/admin');
     revalidatePath(`/admin/photos/${id}`);
   }

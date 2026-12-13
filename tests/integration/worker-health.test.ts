@@ -13,7 +13,8 @@ after(() => db.end());
 
 test('the worker records real queue progress and Admin flags missing, stale and failed checks', async () => {
   const admin = `worker-${randomUUID()}@example.invalid`;
-  const token = newToken(), message = randomUUID();
+  const token = newToken(), message = randomUUID(), photo = randomUUID(), order = randomUUID();
+  const accessHash = hashToken(admin);
   const headers = { Cookie: `timurs_admin=${token}` };
   const statusUrl = `${testOrigin}/admin/mail/status`;
   const adminStatus = async () => {
@@ -39,6 +40,7 @@ test('the worker records real queue progress and Admin flags missing, stale and 
 
     await db.query('INSERT INTO email_outbox(id,dedupe_key,recipient,subject,body) VALUES($1,$2,$3,$4,$5)',
       [message, message, admin, 'Worker test fixture', 'Disposable test mail']);
+    await db.query(`INSERT INTO customer_access_requests(email_hash,created_at) VALUES($1,now()-interval '2 hours'),($1,now())`, [accessHash]);
     // Keep Stripe and external email unavailable in this process. It still runs the real watch command and local transport.
     const worker = spawn(process.execPath, ['--conditions=react-server', '--import', 'tsx', 'scripts/mail-flush.ts', '--watch'], {
       env: { ...process.env, STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', MAIL_TRANSPORT: 'local' },
@@ -52,8 +54,10 @@ test('the worker records real queue progress and Admin flags missing, stale and 
       while (true) {
         const { rows: [row] } = await db.query(`SELECT delivered_at IS NOT NULL AS delivered,
           (SELECT outcome FROM worker_health WHERE task='email') AS email,
-          (SELECT outcome FROM worker_health WHERE task='payments') AS payments FROM email_outbox WHERE id=$1`, [message]);
-        if (row.delivered && row.email === 'ok' && row.payments === 'paused') break;
+          (SELECT outcome FROM worker_health WHERE task='payments') AS payments,
+          (SELECT count(*)::int FROM customer_access_requests WHERE email_hash=$2) AS access_requests
+          FROM email_outbox WHERE id=$1`, [message, accessHash]);
+        if (row.delivered && row.email === 'ok' && row.payments === 'paused' && row.access_requests === 1) break;
         assert.ok(worker.exitCode === null && Date.now() < deadline, `Timed out waiting for the test worker. ${diagnostics}`);
         await wait(100);
       }
@@ -80,9 +84,26 @@ test('the worker records real queue progress and Admin flags missing, stale and 
     assert.deepEqual((await readWorkerHealth()).find(task => task.task === 'email')?.lastSuccessAt, lastSuccess);
     await recordWorkerCheck('email', 'ok');
     assert.equal((await adminStatus()).workerAttention, false);
+
+    await db.query(`INSERT INTO photos(id,title,collection,description,width,height,prices)
+      VALUES($1,'Worker fixture','Tests','Fixture',360,180,'{}')`, [photo]);
+    await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,paid_at)
+      VALUES($1,$2,$3,'Worker fixture','personal','Test','GBP',150,'paid',now())`, [order, photo, admin]);
+    await db.query(`UPDATE email_outbox SET delivered_at=NULL,receipt_order_id=$2,next_attempt_at=now()-interval '4 minutes'
+      WHERE id=$1`, [message, order]);
+    assert.equal((await adminStatus()).workerAttention, true, 'An active worker can have overdue purchase mail');
+    assert.match(await outboxPage(), /Purchase email overdue since/);
+    await db.query("UPDATE email_outbox SET next_attempt_at=now()+interval '1 minute' WHERE id=$1", [message]);
+    assert.equal((await adminStatus()).workerAttention, false, 'A future retry is not overdue');
+    await db.query("UPDATE orders SET status='pending',paid_at=NULL,payment_check_after=now()-interval '6 minutes' WHERE id=$1", [order]);
+    assert.equal((await adminStatus()).workerAttention, true);
+    assert.match(await outboxPage(), /Payment check overdue since/);
   } finally {
     await db.query('DELETE FROM worker_health');
     await db.query('DELETE FROM email_outbox WHERE id=$1', [message]);
+    await db.query('DELETE FROM customer_access_requests WHERE email_hash=$1', [accessHash]);
+    await db.query('DELETE FROM orders WHERE id=$1', [order]);
+    await db.query('DELETE FROM photos WHERE id=$1', [photo]);
     await db.query('DELETE FROM administrators WHERE email=$1', [admin]);
   }
 });

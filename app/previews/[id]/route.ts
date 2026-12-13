@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try { photo = await findUploadedPreview(id); }
   catch { return unavailable(request, 'database'); }
   if (!photo) return new Response(null, { status: 404, headers: noStore });
-  if (!photo.published) await requireAdmin();
+  if (!photo.published) await requireAdmin(false, { passive: true });
   const requested = new URL(request.url).searchParams.get('size');
   const variant = photo.responsivePreview && previewWidths(photo.width, photo.height).find(item => String(item.size) === requested);
   if (requested !== null && !variant) return new Response(null, { status: 404, headers: noStore });

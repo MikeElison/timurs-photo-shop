@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   if (!isShopRuntime() || !shopHeaders(request.headers, true) || !directPhotoUploadsEnabled()) {
     return new Response(null, { status: 404, headers });
   }
-  const email = await currentAdmin();
+  const email = await currentAdmin(true);
   if (!email) return Response.json({ message: 'Sign in to administration again.' }, { status: 401, headers });
   try {
     const form = await smallForm(request).catch(() => { throw new InputError('Reload the upload form and try again.'); });

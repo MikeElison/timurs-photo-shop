@@ -42,6 +42,23 @@ after(async () => {
   } finally { await db.end(); }
 });
 
+test('nonce-protected pages can hydrate and open a private administrator link', async () => {
+  const page = await browser.newPage();
+  try {
+    const url = `${testOrigin}/admin/sign-in#token=${newToken()}`;
+    const first = await page.goto(url);
+    const policy = first?.headers()['content-security-policy'];
+    const nonce = policy?.match(/script-src [^;]*'nonce-([^']+)'/)?.[1];
+    assert.ok(nonce);
+    assert.equal(first?.headers()['x-frame-options'], 'DENY');
+    assert.ok(await page.evaluate(expected => [...document.scripts].some(script => script.nonce === expected), nonce));
+    await page.getByRole('button', { name: 'Confirm sign-in' }).waitFor();
+    const second = await page.reload();
+    assert.ok(second?.headers()['content-security-policy']);
+    assert.notEqual(second?.headers()['content-security-policy'], policy);
+  } finally { await page.close(); }
+});
+
 test('selecting a buyer type immediately filters Orders', async () => {
   const context = await browser.newContext();
   try {

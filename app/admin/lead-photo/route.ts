@@ -6,9 +6,10 @@ import { db } from '../../../lib/db';
 import { smallForm } from '../../../lib/http-form';
 import { parsePage } from '../../../lib/pagination';
 import { appOrigin } from '../../../lib/security';
+import { logAdminAction } from '../../../lib/admin-audit';
 
 export async function POST(request: Request) {
-  await requireAdmin(true);
+  const admin = await requireAdmin(true);
   let form;
   try { form = await smallForm(request); }
   catch { return new Response('Invalid lead photo request.', { status: 400 }); }
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
     await client.query('ROLLBACK');
     throw error;
   } finally { client.release(); }
+  if (notice !== 'unavailable') logAdminAction(notice === 'set' ? 'lead_selected' : 'lead_cleared', admin, id);
   revalidatePath('/');
   revalidatePath('/admin');
   const url = new URL('/admin', appOrigin());

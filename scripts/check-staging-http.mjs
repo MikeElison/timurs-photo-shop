@@ -20,8 +20,15 @@ for (const path of ['/', '/photos/quiet-tide', '/previews/quiet-tide.svg', '/adm
 const headers = { Authorization: auth };
 const gallery = await request('/', { headers });
 assert.equal(gallery.status, 200);
-assert.match(await gallery.text(), /PRIVATE STAGING/);
+const html = await gallery.text();
+assert.match(html, /PRIVATE STAGING/);
 assert.match(gallery.headers.get('cache-control') ?? '', /no-store/);
+assert.equal(gallery.headers.get('x-frame-options'), 'DENY');
+assert.equal(gallery.headers.get('x-content-type-options'), 'nosniff');
+assert.match(gallery.headers.get('strict-transport-security') ?? '', /max-age=[1-9]\d+/i);
+const policy = gallery.headers.get('content-security-policy');
+const nonce = policy?.match(/script-src [^;]*'nonce-([^']+)'/)?.[1];
+assert.ok(nonce && html.includes(`nonce="${nonce}"`), 'The HTTP security policy must match the nonce on the rendered scripts');
 const admin = await request('/admin', { headers });
 assert.equal(admin.status, 307);
 assert.match(admin.headers.get('location') ?? '', /\/admin\/sign-in$/);

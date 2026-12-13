@@ -18,7 +18,7 @@ Your administrator address has already been authorised in the local database. On
 npm run admin:add -- your-email@example.com
 ```
 
-Start `npm run mail:worker` in another terminal. Open `/admin/sign-in`, enter the authorised address, and request a link. Open the newest `.txt` email in `.local-data/mail/` using VS Code or Finder, follow its link, then choose **Confirm sign-in**. The link expires after ten minutes and works once. Opening the link alone does not consume it. You are signed in for eight hours; **Sign out** revokes that session immediately. Unauthorised emails receive the same on-screen response but do not receive a link. At most five links can be requested for an authorised address in fifteen minutes while outstanding.
+Start `npm run mail:worker` in another terminal. Open `/admin/sign-in`, enter the authorised address, and request a link. Open the newest `.txt` email in `.local-data/mail/` using VS Code or Finder, follow its link, then choose **Confirm sign-in**. The link expires after ten minutes and works once. An admin session expires after 30 minutes without an admin action or page visit, with an eight-hour maximum. The automatic outbox status checks are passive. **Sign out** revokes that session immediately. Unauthorised emails receive the same on-screen response. Each authorised address can request up to five sign-in links in 15 minutes.
 
 The allowlist and sessions live in the ignored local database, not Git. Any person with full access to your Mac's private files/database can inspect the local outbox; it is a development substitute for actual email delivery. There is no public admin registration.
 
@@ -193,6 +193,8 @@ After applying migration 021 and starting the updated worker, sign in to **Admin
 
 If the worker stops recording progress, the **Worker needs attention** badge appears after about 90 seconds for email and three minutes for payment recovery, plus the next menu refresh. **Refresh delivery status** updates the details on the page. A local worker can run email delivery with Stripe paused. If payment recovery is expected, check the worker’s Stripe sandbox key. For missing or failed checks on staging, review the background worker’s logs, verify both services point to the same PostgreSQL database, and confirm migration 021 has run. The worker records checks in PostgreSQL, which the web service reads. [Render background workers](https://render.com/docs/background-workers)
 
+The same panel flags purchase emails at least three minutes past their next due time and payment checks at least five minutes overdue, even while the worker is reporting progress. Use the outbox and **Orders → Needs attention** to investigate. Jobs waiting for a scheduled retry or being processed are outside the overdue counts.
+
 ### Test delivery to a real inbox
 
 1. Create a Resend account using a test inbox you control. Create a sending API key and save it directly in ignored `.env.local` as `RESEND_API_KEY`.
@@ -223,6 +225,20 @@ Use Python 3.11 or newer for `python3` on the web service at build time and runt
 Run `npm run db:migrate:staging` as a release step before starting the service. Use `npm run start:staging` as the web start command and `npm run mail:worker` as the worker command. In the web service Shell, run `npm run admin:add:staging -- your-test-inbox@example.com` for each approved inbox that should also have administrator access. Each administrator can request their own sign-in link.
 
 In your Stripe sandbox, register an HTTPS snapshot webhook at `APP_URL` followed by `/api/stripe/webhook`. Subscribe to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Store this endpoint's signing secret in the hosting settings. Stripe calls this endpoint without the browser password and must pass signature verification. [Stripe webhook setup](https://docs.stripe.com/webhooks)
+
+### Rehearse the launch security controls
+
+Apply migrations 022–024 and deploy the web service and worker. For an authenticator rehearsal, generate a 32-byte hex secret with `openssl rand -hex 32` and store it privately as `ADMIN_MFA_ENCRYPTION_KEY` on the Render web service. For each authorised administrator, run the following in the web service Shell with that administrator present.
+
+```sh
+npm run admin:mfa -- --staging their-email@example.com
+```
+
+Enter the setup key displayed in the Shell into the administrator’s authenticator app as a time-based entry, then enter the app’s six-digit code in the Shell. Keep the setup key in the administrator’s hands. After both administrators have enrolled, set `ADMIN_MFA_REQUIRED=1` on the web service and deploy it. Each administrator then opens a fresh email link and confirms with the current authenticator code. An authorised operator can repeat enrolment in the private Shell after verifying an administrator’s identity if they replace or lose their device. Enrolment revokes that administrator’s previous sessions and sign-in links. [OWASP guidance on MFA](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html)
+
+Guest recovery has its own shop-wide email quota. After verifying that all permitted requests enter through Render’s trusted Cloudflare ingress, you can also set `TRUST_RENDER_CLIENT_IP=1` and a separate `ACCESS_RATE_LIMIT_KEY` generated with `openssl rand -hex 32` on the web service. The customer-email limiter uses a keyed fingerprint of Render’s `CF-Connecting-IP` in its one-hour quota. The next request or the worker's five-minute maintenance pass removes expired counters. Apply external traffic limits using the production ingress configuration. [Render ingress](https://render.com/articles/how-render-handles-ddos-attacks), [Cloudflare header trust](https://developers.cloudflare.com/fundamentals/reference/http-headers/#visitor-ip-headers)
+
+Admin actions write `admin_action` entries to the web service logs with a hashed administrator identifier and the affected record’s ID where applicable. Review access to those logs and confirm the host’s own request logs redact download credentials. Once the email retention policy is approved, set `REDACT_EXPIRED_MAIL_LINKS=1` on the background worker to redact expired links from delivered or terminally failed outbox records. Delivery status, receipt content and PDFs stay available. [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
 
 ### Verify on the host
 

@@ -2,6 +2,7 @@ import { smallForm } from '../../../lib/http-form';
 import { isAccessPurpose, requestCustomerAccess } from '../../../lib/customers';
 import { appOrigin, isShopRuntime, shopHeaders, normalizeEmail } from '../../../lib/security';
 import { isPhotoId } from '../../../lib/catalog-validation';
+import { accessSourceHash } from '../../../lib/access-source';
 
 export async function POST(request: Request) {
   if (!isShopRuntime() || !shopHeaders(request.headers, true)) return new Response(null, { status: 403 });
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     if (purpose === 'recover') destination = '/purchases/recover';
     const id = form.get('requestId');
     if (typeof id === 'string' && isPhotoId(id)) requestId = id;
-    result = await requestCustomerAccess(normalizeEmail(form.get('email')), purpose);
+    result = await requestCustomerAccess(normalizeEmail(form.get('email')), purpose, accessSourceHash(request.headers));
   } catch { return Response.redirect(`${appOrigin()}${destination}?message=unavailable`, 303); }
   // Eligibility is never disclosed. Throttling applies to unknown addresses too.
   const next = new URL('/account/email-sent', appOrigin());

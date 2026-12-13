@@ -1,7 +1,24 @@
-import { validToken } from '../../../lib/security';
-import AdminEmailConfirmation from '../../../components/AdminEmailConfirmation';
+import { adminAuthenticatorRequired, validToken } from '../../../lib/security';
+import AdminEmailConfirmation, { ConfirmAdminSignIn } from '../../../components/AdminEmailConfirmation';
 export const metadata = { title:'Administrator sign-in | Timurs', referrer:'strict-origin' as const };
 export default async function SignIn({searchParams}:{searchParams:Promise<{token?:string;message?:string}>}) {
   const {token,message}=await searchParams;
-  return <section className="intro"><h1>Administrator sign-in</h1><p>Local test environment. Only explicitly authorised administrator emails can sign in.</p>{validToken(token) ? <form action="/auth/verify" method="post"><input type="hidden" name="token" value={token}/><button className="primary-button">Confirm sign-in</button></form> : <AdminEmailConfirmation><form action="/auth/request" method="post" className="photo-form"><label>Email address<input type="email" name="email" autoComplete="email" required maxLength={254}/></label><button className="primary-button">Email a sign-in link</button></form></AdminEmailConfirmation>}{message && <p role="status">{message==='sent'?'If this email is authorised, a sign-in email has been queued. In local mode, check the private outbox once the email worker has processed it.':message==='invalid'?'This sign-in link is invalid, expired, or already used. Request a new one.':'Sign-in is unavailable. Check the database and local email configuration.'}</p>}<p>First setup: run <code>npm run admin:add -- your-email@example.com</code> in the project terminal. Run <code>npm run mail:worker</code> to process sign-in emails.</p></section>;
+  const requireAuthenticator = adminAuthenticatorRequired();
+  const invalidMessage = requireAuthenticator
+    ? 'Sign-in could not be confirmed. Reopen the email link and enter a fresh code from your authenticator app. If the link has expired, request a new one.'
+    : 'This sign-in link is invalid, expired, or already used. Request a new one.';
+  return <section className="intro">
+    <h1>Administrator sign-in</h1>
+    <p>Sign in with an authorised administrator email address.</p>
+    {validToken(token) ? <ConfirmAdminSignIn token={token} requireAuthenticator={requireAuthenticator} /> :
+      <AdminEmailConfirmation requireAuthenticator={requireAuthenticator}>
+        <form action="/auth/request" method="post" className="photo-form">
+          <label>Email address<input type="email" name="email" autoComplete="email" required maxLength={254}/></label>
+          <button className="primary-button">Email a sign-in link</button>
+        </form>
+      </AdminEmailConfirmation>}
+    {message && <p role="status">{message === 'sent' ? 'If this email is authorised, a sign-in email has been queued. In local mode, check the private outbox once the email worker has processed it.'
+      : message === 'invalid' ? invalidMessage : 'Sign-in is unavailable. Try again or contact the shop’s maintainer.'}</p>}
+    {process.env.NODE_ENV === 'development' && <p>For local setup, authorise an address with <code>npm run admin:add -- your-email@example.com</code> and start <code>npm run mail:worker</code>.</p>}
+  </section>;
 }

@@ -74,12 +74,13 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
     <section className={workerAttention ? 'mail-attention' : 'catalogue-message'} aria-labelledby="worker-status-heading">
       <h2 id="worker-status-heading">Worker status</h2>
       <dl className="order-facts">
-        {worker.map(({ task, state, checkedAt, lastSuccessAt }) => <div key={task}>
+        {worker.map(({ task, state, checkedAt, lastSuccessAt, oldestOverdueAt }) => <div key={task}>
           <dt>{task === 'email' ? 'Email delivery' : 'Payment recovery'}</dt>
           <dd><strong>{workerStates[state]}</strong></dd>
           {state === 'paused' && <dd>Requires a Stripe sandbox key on the worker.</dd>}
           {checkedAt && <dd>Last check <time dateTime={checkedAt.toISOString()}>{ukTime.format(checkedAt)}</time></dd>}
           {lastSuccessAt && state !== 'ok' && <dd>Last successful check <time dateTime={lastSuccessAt.toISOString()}>{ukTime.format(lastSuccessAt)}</time></dd>}
+          {oldestOverdueAt && <dd>{task === 'email' ? 'Purchase email overdue since' : 'Payment check overdue since'} <time dateTime={oldestOverdueAt.toISOString()}>{ukTime.format(oldestOverdueAt)}</time></dd>}
         </div>)}
       </dl>
       {workerAttention && <p>{staging
@@ -134,7 +135,7 @@ export default async function Mail({ searchParams }: { searchParams: Promise<{ p
         {state === 'Waiting for retry' && <p>Next attempt after <time dateTime={message.next_attempt_at.toISOString()}>{message.next_attempt_at.toUTCString()}</time></p>}
         {message.failure_code && <p>{failureMessages[message.failure_code] ?? 'Email delivery needs checking.'}</p>}
         {message.has_receipt && <p><a href={`/admin/mail/receipt/${message.id}`}>Download PDF receipt</a></p>}
-        {message.body !== null && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</pre>}
+        {message.body !== null && <pre className="mail-message-body">{message.body}</pre>}
       </article>;
     })}
     <Pagination page={page} totalPages={totalPages} path={outboxPath} query={q ? { q } : undefined} />

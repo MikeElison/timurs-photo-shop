@@ -6,9 +6,10 @@ import { db } from '../../../../lib/db';
 import { smallForm } from '../../../../lib/http-form';
 import { parsePage } from '../../../../lib/pagination';
 import { appOrigin } from '../../../../lib/security';
+import { logAdminAction } from '../../../../lib/admin-audit';
 
 export async function POST(request: Request) {
-  await requireAdmin(true);
+  const admin = await requireAdmin(true);
   let form;
   try { form = await smallForm(request); }
   catch { return new Response('Invalid unpublish request.', { status: 400 }); }
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
   const result = await db.query(`UPDATE photos SET published=false,featured=false,revision=revision+1,last_edited_at=now()
     WHERE id=$1 AND revision=$2 AND published AND retired_at IS NULL`, [id, revision]);
   if (result.rowCount) {
+    logAdminAction('photo_unpublished', admin, id);
     revalidatePath('/');
     revalidatePath('/admin');
     revalidatePath(`/photos/photo-${id}`);

@@ -1,8 +1,9 @@
 import 'server-only';
+import type { PoolClient } from 'pg';
 import { queueMail } from './queue-mail';
 import { db } from './db';
 import { appOrigin, hashToken, newToken, normalizeEmail, validToken } from './security';
-import { ACCESS_COOLDOWN_SECONDS, accessRequestLimit, type AccessRequestResult } from './access-throttle';
+import { ACCESS_COOLDOWN_SECONDS, accessRequestLimit, type AccessRequestResult, type AccessScope } from './access-throttle';
 import { ORDER_PAGE_SIZE, pageOf, parsePage } from './pagination';
 
 export type AccessPurpose = 'register' | 'login' | 'recover';
@@ -13,25 +14,31 @@ export const CUSTOMER_COOKIE = 'timurs_customer';
 export const ACCOUNT_SECONDS = 8 * 3600;
 export const GUEST_SECONDS = 30 * 60;
 
-export async function requestCustomerAccess(address: string, requestedPurpose: AccessPurpose): Promise<AccessRequestResult> {
+export async function pruneCustomerAccessRequests(client: Pick<PoolClient, 'query'> = db) {
+  await client.query("DELETE FROM customer_access_requests WHERE created_at<=now()-interval '1 hour'");
+}
+
+export async function requestCustomerAccess(address: string, requestedPurpose: AccessPurpose, sourceHash?: string): Promise<AccessRequestResult> {
   const email = normalizeEmail(address);
   if (!isAccessPurpose(requestedPurpose)) throw new Error('Invalid access purpose.');
   const client = await db.connect();
+  const scope = requestedPurpose === 'recover' ? 'recovery' : 'account';
   try {
     await client.query('BEGIN');
-    // A shared local limit also covers requests for many different addresses.
-    // Do not trust caller-supplied forwarding headers as an IP identity.
+    // Serialize quota checks across instances before reserving an outgoing request.
     await client.query('SELECT pg_advisory_xact_lock(731983)');
-    await client.query("DELETE FROM customer_access_requests WHERE created_at<now()-interval '1 hour'");
+    await pruneCustomerAccessRequests(client);
     await client.query('DELETE FROM customer_email_tokens WHERE expires_at<=now()');
     await client.query('DELETE FROM customer_sessions WHERE expires_at<=now()');
     const now = (await client.query('SELECT clock_timestamp() AS now')).rows[0].now as Date;
-    const recent = await client.query("SELECT email_hash,created_at FROM customer_access_requests WHERE created_at>$1::timestamptz-interval '1 hour'", [now]);
-    const limit = accessRequestLimit(recent.rows.map(row => ({ emailHash: row.email_hash, createdAt: row.created_at.getTime() })), hashToken(email), now.getTime());
+    const recent = await client.query<{ email_hash: string; created_at: Date; scope: AccessScope; source_hash: string | null }>(
+      "SELECT email_hash,created_at,scope,source_hash FROM customer_access_requests WHERE created_at>$1::timestamptz-interval '1 hour'", [now]);
+    const limit = accessRequestLimit(recent.rows.map(row => ({ emailHash: row.email_hash, createdAt: row.created_at.getTime(),
+      scope: row.scope, sourceHash: row.source_hash })), hashToken(email), now.getTime(), { scope, sourceHash });
     if (limit) {
       await client.query('COMMIT'); return { blocked: true, ...limit };
     }
-    await client.query('INSERT INTO customer_access_requests(email_hash,created_at) VALUES($1,$2)', [hashToken(email), now]);
+    await client.query('INSERT INTO customer_access_requests(email_hash,created_at,scope,source_hash) VALUES($1,$2,$3,$4)', [hashToken(email), now, scope, sourceHash ?? null]);
     const hasAccount = requestedPurpose !== 'recover' &&
       Boolean((await client.query('SELECT 1 FROM customer_accounts WHERE email=$1', [email])).rowCount);
     const purpose = requestedPurpose === 'register' && hasAccount ? 'login' : requestedPurpose;

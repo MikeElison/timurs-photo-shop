@@ -70,6 +70,7 @@ nav{align-items:center}nav .text-button{font:inherit;width:auto;text-decoration:
   background: #fff2ea;
 }
 .mail-attention > h2 { margin-top: 0; }
+.mail-message-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .mail-refresh { margin-block: 1rem; }
 .mail-actions button { width: auto; min-height: 44px; }

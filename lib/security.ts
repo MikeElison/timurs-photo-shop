@@ -3,6 +3,7 @@ import { stagingAccess } from '../scripts/staging-config.mjs';
 export const newToken = () => randomBytes(32).toString('hex');
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 export const validToken = (token: unknown): token is string => typeof token === 'string' && /^[0-9a-f]{64}$/.test(token);
+export const adminAuthenticatorRequired = () => process.env.ADMIN_MFA_REQUIRED === '1';
 export function normalizeEmail(value: unknown): string {
   if (typeof value === 'string') value = value.trim();
   if (typeof value !== 'string' || value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error('Enter a valid email address.');

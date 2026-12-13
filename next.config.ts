@@ -2,6 +2,8 @@ import type { NextConfig } from 'next';
 import { MAX_ACTION_BODY_BYTES, MAX_PROXY_BODY_BYTES } from './lib/upload-limits';
 const config: NextConfig = {
   serverExternalPackages: ['exiftool-vendored'],
+  // Keep router prefetch headers available to Proxy for admin session activity checks.
+  skipProxyUrlNormalize: true,
   async rewrites() { return [{ source: '/downloads/:token', destination: '/api/downloads/:token' }]; },
   logging: {
     incomingRequests: {

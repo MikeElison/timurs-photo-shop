@@ -5,9 +5,10 @@ import { smallForm } from '../../../../lib/http-form';
 import { parsePage } from '../../../../lib/pagination';
 import { isStripeTestSessionId, queuePaymentCheck } from '../../../../lib/payment-recovery';
 import { appOrigin } from '../../../../lib/security';
+import { logAdminAction } from '../../../../lib/admin-audit';
 
 export async function POST(request: Request) {
-  await requireAdmin(true);
+  const admin = await requireAdmin(true);
 
   let form;
   try { form = await smallForm(request); }
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
   }
 
   const queued = await queuePaymentCheck(orderId, candidate);
+  if (queued) logAdminAction('payment_check_queued', admin, orderId);
   const url = new URL('/admin/orders', appOrigin());
   const page = parsePage(form.get('page'));
   if (page > 1) url.searchParams.set('page', String(page));

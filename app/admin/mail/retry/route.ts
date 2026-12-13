@@ -4,9 +4,10 @@ import { db } from '../../../../lib/db';
 import { smallForm } from '../../../../lib/http-form';
 import { outboxHref, retryableMail } from '../../../../lib/mail-status';
 import { appOrigin } from '../../../../lib/security';
+import { logAdminAction } from '../../../../lib/admin-audit';
 
 export async function POST(request: Request) {
-  await requireAdmin(true);
+  const admin = await requireAdmin(true);
   let form;
   try { form = await smallForm(request); }
   catch { return new Response('Invalid email retry request.', { status: 400 }); }
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
     lease_id=NULL, lease_until=NULL, failure_code=NULL, warning_dismissed_at=NULL
     WHERE id=$1 AND ${retryableMail} AND (transport='local' OR $2::boolean)`,
   [id, process.env.MAIL_TRANSPORT === 'resend']);
+  if (result.rowCount) logAdminAction('email_retry_queued', admin, id);
   const href = outboxHref(form.get('q'), form.get('page'), result.rowCount ? 'queued' : 'unavailable');
   return Response.redirect(new URL(href, appOrigin()), 303);
 }

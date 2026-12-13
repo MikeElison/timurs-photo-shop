@@ -14,7 +14,7 @@ function PhotoCard({ photo, featured = false, eager = false }: { photo: Photo; f
   const href = `/photos/${photo.slug}`;
   const portraitLead = featured && photo.height > photo.width;
   const sizes = portraitLead
-    ? '(max-width: 760px) min(88vw, 56svh, 33.6rem), min(56vw, 56svh, 33.6rem)'
+    ? '(max-width: 760px) min(88vw, 44svh, 33.6rem), min(56vw, 56svh, 33.6rem)'
     : featured
       ? '(max-width: 760px) 88vw, (max-width: 1440px) 56vw, 810px'
       : '(max-width: 540px) 88vw, (max-width: 980px) 43vw, (max-width: 1440px) 28vw, 400px';

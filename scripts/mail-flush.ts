@@ -6,6 +6,8 @@ import { appOrigin } from '../lib/security';
 import { checkDuePayments } from '../lib/payment-recovery';
 import { stripePaymentClient, stripeSandboxKeyConfigured } from '../lib/stripe';
 import { recordWorkerCheck, type WorkerOutcome, type WorkerTask } from '../lib/worker-health';
+import { redactExpiredMailLinks } from '../lib/outbox-retention';
+import { pruneCustomerAccessRequests } from '../lib/customers';
 import { validateStagingMailSettings } from './mail-test-recipients.mjs';
 
 const staging = process.env.STAGING_MODE === '1';
@@ -69,6 +71,16 @@ async function watchPayments() {
   }
 }
 
+async function maintainEmailRecords() {
+  while (!shutdown.signal.aborted) {
+    try {
+      await pruneCustomerAccessRequests();
+      if (process.env.REDACT_EXPIRED_MAIL_LINKS === '1') await redactExpiredMailLinks();
+    } catch { console.error('Could not maintain email records. Check PostgreSQL.'); }
+    await setTimeout(300_000, undefined, { signal: shutdown.signal }).catch(() => {});
+  }
+}
+
 try {
   appOrigin();
   if (staging) {
@@ -76,5 +88,5 @@ try {
     validateStagingMailSettings();
   } else if (process.env.LOCAL_CATALOG !== '1') throw new Error('Enable LOCAL_CATALOG=1 first.');
   if (watching) console.log('Email worker running. Press Ctrl+C to stop.');
-  await Promise.all([processMail(), watching ? watchPayments() : undefined]);
+  await Promise.all([processMail(), watching ? watchPayments() : undefined, watching ? maintainEmailRecords() : undefined]);
 } finally { await db.end(); }

@@ -18,4 +18,10 @@ if (!/^sk_test_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY ?? '') || !env.STRIPE_W
   throw new Error('Staging requires a Stripe sandbox secret key and endpoint signing secret.');
 }
 validateStagingMailSettings(env);
+if (env.TRUST_RENDER_CLIENT_IP === '1' && !/^[a-f0-9]{64}$/.test(env.ACCESS_RATE_LIMIT_KEY ?? '')) {
+  throw new Error('Configure ACCESS_RATE_LIMIT_KEY before enabling trusted Render client-IP limits.');
+}
+if (env.ADMIN_MFA_REQUIRED === '1' && !/^[a-f0-9]{64}$/.test(env.ADMIN_MFA_ENCRYPTION_KEY ?? '')) {
+  throw new Error('Configure ADMIN_MFA_ENCRYPTION_KEY before requiring admin authenticators.');
+}
 console.log('Staging settings passed format checks.');

@@ -1,6 +1,7 @@
 import { requireAdmin } from '../../../../lib/admin-access';
 import { listAdminOrders, orderFilters, orderStatus, type AdminOrder } from '../../../../lib/admin-orders';
 import { buyerLabels } from '../../../../lib/buyer-labels';
+import { logAdminAction } from '../../../../lib/admin-audit';
 
 function csvText(value: string) {
   // Quoting protects the CSV structure. The apostrophe also keeps spreadsheet
@@ -20,7 +21,8 @@ function orderRow(order: AdminOrder) {
 }
 
 export async function GET(request: Request) {
-  await requireAdmin();
+  const admin = await requireAdmin();
+  logAdminAction('order_export_requested', admin);
   const filters = orderFilters(Object.fromEntries(new URL(request.url).searchParams));
   const encoder = new TextEncoder();
   const limit = 200;
