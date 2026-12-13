@@ -96,6 +96,12 @@ Automated storage tests use the S3 SDK with a disposable local HTTP simulator. C
 - If an upload stops before creating a draft, check **Your collection** first, then retry the same image and details from the same upload form. For repeated failures, record the file type and size, HTTP status and time, and compare the browser’s failing request with web service logs. A staging request that reaches Next.js can log `Staging photo upload reached Next.js.` with a `cf-ray` or `rndr-id` trace value. Share those identifiers with support if needed. Keep request headers, cookies and signed upload fields private.
 - For a failure on the browser-to-S3 request, check the exact origin in CORS, the bucket and region, and the IAM resource `arn:aws:s3:::YOUR-BUCKET/raw-incoming/*`. For a failure saving the completed draft, also check `photos/*` access and the database. Check for a usable embedded preview or an installed fallback renderer when the error concerns a RAW preview.
 
+#### Staging JPEG retest
+
+On 9 December 2026, posting a 5,493,079-byte JPEG to `/admin/photos/new` returned HTTP 403 with an empty response body. A larger JPEG uploaded successfully through the same form.
+
+On 13 December 2026, the same JPEG saved as a draft with a watermarked preview using the signed browser upload to private S3. Render reported that HTTP request logs were unavailable for the earlier request. The cause of the original 403 remains unconfirmed.
+
 ## Permanent deletion of unsold photos
 
 Follow [Timurs’s Admin guide](timurs-admin-guide.md#permanently-delete-an-unsold-draft) for deletion eligibility, confirmation and retry. Fix storage access before retrying an incomplete deletion.
