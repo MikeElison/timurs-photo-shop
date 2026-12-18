@@ -4,7 +4,7 @@ import { InputError, type photoFields } from './catalog-validation';
 import { db } from './db';
 import { uploadStorage, type StagedPhotoObject } from './object-storage';
 import type { CaptureDetails, UploadFormat } from './photo-metadata';
-import { rawExtensionError, readImageDetails, readTiffRawFormat } from './read-photo-details';
+import { rawExtensionError, readImageDetails, readRawFormat } from './read-photo-details';
 import { makePreview, removePhoto, storePhoto } from './photo-storage';
 import { withPhotoUploadLock } from './photo-upload-lock';
 import { previewSizes } from './responsive-previews';
@@ -42,7 +42,7 @@ export async function prepareImageDraft(source: Buffer | string, filename: strin
   let processed;
   try { processed = await makePreview(source); }
   catch (error) {
-    const raw = await readTiffRawFormat(source);
+    const raw = await readRawFormat(source);
     if (raw) {
       if (expected) throw rawExtensionError(raw);
       throw new InputError(`This file contains ${raw.toUpperCase()} camera RAW data. Export a JPEG or PNG for this form, or upload the original on a shop with RAW uploads enabled.`);

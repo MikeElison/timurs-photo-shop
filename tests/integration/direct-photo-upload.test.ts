@@ -9,6 +9,8 @@ import { findUploaded } from '../../lib/catalog';
 import { db } from '../../lib/db';
 import { objectClient } from '../../lib/object-storage';
 import { issueDownload } from '../../lib/orders';
+import { rawFixture } from './raw-fixture';
+import { fileFormatLabel, originalSpecs, rawFormats, type RawFormat } from '../../lib/photo-metadata';
 import { prices } from '../../lib/photos';
 import { prepareImageDraft } from '../../lib/photo-upload';
 import { saveDirectPhotoDraft, startDirectPhotoUpload } from '../../lib/direct-photo-upload';
@@ -16,48 +18,6 @@ import { MAX_RAW_UPLOAD_BYTES, MAX_UPLOAD_BYTES } from '../../lib/upload-limits'
 import { hashToken, newToken } from '../../lib/security';
 
 after(() => db.end());
-
-// A DNG with PreviewImage, or a Nikon TIFF container with JpgFromRaw in a SubIFD.
-async function rawFixture(format: 'dng' | 'nef' | 'tiff' = 'dng') {
-  const jpeg = await sharp({ create: { width: 600, height: 400, channels: 3, background: 'teal' } }).jpeg().toBuffer();
-  const dng = format === 'dng';
-  const maker = Buffer.from(dng ? 'TTS\0' : 'NIKON\0');
-  const make = [271, 2, maker.length, 0], subIfd = [330, 4, 1, 0];
-  const first = [[256, 4, 1, 6000], [257, 4, 1, 4000]];
-  if (dng) first.push(make, [50706, 1, 4, 0x00000401]);
-  else first.push([259, 3, 1, format === 'nef' ? 34713 : 1], make, subIfd);
-  const firstOffset = 8;
-  const secondOffset = firstOffset + 2 + first.length * 12 + 4;
-  const header = Buffer.alloc(secondOffset + 2 + 6 * 12 + 4 + (dng ? 0 : maker.length));
-  const second = [[254, 4, 1, 1], [256, 4, 1, 600], [257, 4, 1, 400]];
-  if (dng) {
-    make[3] = maker.readUInt32LE();
-    second.push([259, 3, 1, 7], [273, 4, 1, header.length], [279, 4, 1, jpeg.length]);
-  } else {
-    subIfd[3] = secondOffset;
-    make[3] = header.length - maker.length;
-    maker.copy(header, make[3]);
-    second.push([259, 3, 1, 6], [513, 4, 1, header.length], [514, 4, 1, jpeg.length]);
-  }
-  header.write('II');
-  header.writeUInt16LE(42, 2);
-  header.writeUInt32LE(firstOffset, 4);
-  function writeDirectory(offset: number, entries: number[][], next = 0) {
-    header.writeUInt16LE(entries.length, offset);
-    let record = offset + 2;
-    for (const [tag, type, count, value] of entries) {
-      header.writeUInt16LE(tag, record);
-      header.writeUInt16LE(type, record + 2);
-      header.writeUInt32LE(count, record + 4);
-      header.writeUInt32LE(value, record + 8);
-      record += 12;
-    }
-    header.writeUInt32LE(next, record);
-  }
-  writeDirectory(firstOffset, first, dng ? secondOffset : 0);
-  writeDirectory(secondOffset, second);
-  return { jpeg, raw: Buffer.concat([header, jpeg], format === 'dng' ? 22 * 1024 * 1024 : undefined) };
-}
 
 test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limits and keep the correct download format', async t => {
   const savedEnv = { ...process.env };
@@ -101,7 +61,8 @@ test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limit
   const attempt = randomUUID();
   const attempts = [attempt], orders: string[] = [];
   try {
-    const { jpeg, raw } = await rawFixture();
+    const { jpeg, raw: dng } = await rawFixture();
+    const raw = Buffer.concat([dng], 22 * 1024 * 1024);
     await db.query('INSERT INTO administrators(email) VALUES($1)', [email]);
     const tooLarge = new FormData();
     tooLarge.set('name', 'large.dng');
@@ -111,17 +72,17 @@ test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limit
     tooLarge.set('name', 'large.PNG');
     tooLarge.set('size', String(MAX_UPLOAD_BYTES + 1));
     await assert.rejects(startDirectPhotoUpload(email, tooLarge), /up to 50 MiB/);
-    tooLarge.set('nefCandidate', '1');
+    tooLarge.set('rawCandidate', '1');
     await assert.rejects(startDirectPhotoUpload(email, tooLarge), /up to 50 MiB/);
     tooLarge.set('name', 'large.jpeg');
     tooLarge.set('size', String(MAX_RAW_UPLOAD_BYTES + 1));
     await assert.rejects(startDirectPhotoUpload(email, tooLarge), /up to 250 MiB/);
-    async function sign(name: string, bytes: Buffer, uploadAttempt = attempt, nefCandidate = false) {
+    async function sign(name: string, bytes: Buffer, uploadAttempt = attempt, rawCandidate = false) {
       const form = new FormData();
       form.set('name', name);
       form.set('size', String(bytes.length));
       form.set('attemptId', uploadAttempt);
-      if (nefCandidate) form.set('nefCandidate', '1');
+      if (rawCandidate) form.set('rawCandidate', '1');
       const upload = await startDirectPhotoUpload(email, form);
       assert.equal(upload.fields.key, 'raw-incoming/' + upload.id);
       const policy = JSON.parse(Buffer.from(upload.fields.Policy, 'base64').toString());
@@ -133,11 +94,15 @@ test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limit
 
     const spoofed = await sign('jpeg-renamed.dng', jpeg);
     await assert.rejects(saveDirectPhotoDraft(email, spoofed.id, attempt, photoFields), /contents do not match/);
-    const wrongExtension = await sign('original.jpeg', raw);
+    const wrongExtension = await sign('original.nef', raw);
     await assert.rejects(saveDirectPhotoDraft(email, wrongExtension.id, attempt, photoFields),
       /This file contains DNG camera RAW data\. Upload it with the \.dng filename extension\./);
     const tiff = await sign('ordinary.jpeg', (await rawFixture('tiff')).raw, attempt, true);
     await assert.rejects(saveDirectPhotoDraft(email, tiff.id, attempt, photoFields), /contents do not match/);
+    const broken = await sign('truncated.jpg', dng.subarray(0, 12), attempt);
+    await assert.rejects(saveDirectPhotoDraft(email, broken.id, attempt, photoFields), /contents do not match/);
+    const falseName = await sign('actually-png.jpeg', await sharp(jpeg).png().toBuffer());
+    await assert.rejects(saveDirectPhotoDraft(email, falseName.id, attempt, photoFields), /contents do not match/);
     const largeJpeg = Buffer.concat([jpeg], MAX_UPLOAD_BYTES + 1);
     await assert.rejects(sign('oversized.jpeg', largeJpeg), /up to 50 MiB/);
     const falseHint = await sign('oversized.jpeg', largeJpeg, attempt, true);
@@ -169,7 +134,7 @@ test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limit
     const retry = await sign('original.DNG', raw);
     assert.equal(await saveDirectPhotoDraft(email, retry.id, attempt, photoFields), 'saved');
     assert.equal(copyRequests.length, 1);
-    async function checkDownload(photoId: string, format: 'dng' | 'nef', original: Buffer) {
+    async function checkDownload(photoId: string, format: RawFormat, original: Buffer) {
       const order = randomUUID(), access = newToken();
       orders.push(order);
       await db.query(`INSERT INTO orders(id,photo_id,email,photo_title,licence,licence_terms,currency,amount,status,access_hash,access_expires_at)
@@ -185,6 +150,44 @@ test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limit
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), original);
     }
     await checkDownload(id, 'dng', raw);
+
+    for (const format of rawFormats) {
+      await t.test(`${format} with its own or either JPEG suffix keeps RAW details, preview and exact paid download`, async () => {
+        const { raw: bytes, jpeg: embedded } = await rawFixture(format);
+        const nativeName = 'test.v1.' + format.toUpperCase();
+        for (const name of [nativeName, 'test.v1.JpEg', 'test.v1.jpg']) {
+          const uploadAttempt = randomUUID();
+          attempts.push(uploadAttempt);
+          const staged = await sign(name, bytes, uploadAttempt);
+          const recognised: RawFormat[] = [];
+          const result = await saveDirectPhotoDraft(email, staged.id, uploadAttempt, photoFields, f => recognised.push(f));
+          assert.equal(result, 'saved');
+          assert.deepEqual(recognised, name === nativeName ? [] : [format]);
+          const { rows: [row] } = await db.query('SELECT id FROM photos WHERE upload_attempt_id=$1', [uploadAttempt]);
+          const photo = await findUploaded(row.id, false);
+          assert.ok(photo && !photo.published && photo.storage.backend === 's3');
+          assert.equal(photo.originalFormat, format);
+          assert.equal(photo.originalBytes, bytes.length);
+          assert.deepEqual(photo.originalDimensions, { width: 6000, height: 4000 });
+          assert.equal(photo.originalColourProfile, undefined);
+          assert.deepEqual(photo.captureDetails?.OriginalFilename, { value: 'test.v1.' + format, visible: false });
+          assert.notEqual(photo.captureDetails?.BitsPerSample?.value, '8');
+          const prefix = '/' + bucket + '/' + photo.storage.prefix;
+          assert.equal(objects.get(prefix + '/original')?.type, 'application/octet-stream');
+          const preview = objects.get(prefix + '/preview.jpg')!;
+          assert.equal(preview.type, 'image/jpeg');
+          assert.notDeepEqual(preview.bytes, embedded);
+          assert.equal((await sharp(preview.bytes).metadata()).exif, undefined);
+          assert.ok((await sharp(preview.bytes).extractChannel('red').raw().toBuffer()).some(value => value > 100));
+          await db.query('UPDATE photos SET published=true, published_at=now() WHERE id=$1', [photo.id]);
+          const publicPhoto = await findUploaded(photo.id);
+          assert.ok(publicPhoto && !publicPhoto.captureDetails?.OriginalFilename);
+          assert.deepEqual(originalSpecs(photo), originalSpecs(publicPhoto));
+          assert.equal(originalSpecs(publicPhoto).find(row => row.key === 'format')?.value, fileFormatLabel(format));
+          await checkDownload(photo.id, format, bytes);
+        }
+      });
+    }
 
     await t.test('a Nikon NEF with a JPEG name stays RAW throughout preview, retry and paid download', async () => {
       const { raw: nef } = await rawFixture('nef');
@@ -206,7 +209,7 @@ test('direct JPEG, PNG and RAW uploads preserve private originals, enforce limit
         assert.equal(photo.originalBytes, bytes.length);
         assert.deepEqual(photo.originalDimensions, { width: 6000, height: 4000 });
         assert.deepEqual(photo.captureDetails?.Make, { value: 'NIKON', visible: false });
-        assert.deepEqual(photo.captureDetails?.OriginalFilename, { value: name, visible: false });
+        assert.deepEqual(photo.captureDetails?.OriginalFilename, { value: 'camera.nef', visible: false });
         const key = '/' + bucket + '/' + photo.storage.prefix;
         assert.equal(objects.get(key + '/original')?.type, 'application/octet-stream');
         assert.deepEqual(objects.get(key + '/original')?.bytes, bytes);

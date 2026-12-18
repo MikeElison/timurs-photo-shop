@@ -3,6 +3,7 @@ import { db, queryPageWithTotal } from './db';
 import type { StorageLocation } from './object-storage';
 import { photos, prices, type Photo } from './photos';
 import { isPhotoId } from './catalog-validation';
+import { rawFilename } from './photo-metadata';
 import { cache } from 'react';
 import { ADMIN_PHOTO_PAGE_SIZE, GALLERY_PAGE_SIZE, pageOf, parsePage } from './pagination';
 import { isStagingRuntime } from './security';
@@ -23,6 +24,11 @@ function fromRow(row: Row): CataloguePhoto {
   const { original_width: originalWidth, original_height: originalHeight, original_format, original_bytes, original_colour_profile,
     image_description, responsive_preview, published_at, last_edited_at, capture_details, hidden_original_specs, ...photo } = row;
   const originalDimensions = originalWidth && originalHeight ? { width: originalWidth, height: originalHeight } : undefined;
+  // Also correct JPEG suffixes on RAW listings saved before automatic naming.
+  const name = capture_details?.OriginalFilename;
+  if (name && original_format && original_format !== 'jpeg' && original_format !== 'png' && /\.jpe?g$/i.test(name.value)) {
+    name.value = rawFilename(name.value, original_format);
+  }
   return { ...photo, slug: `photo-${photo.id}`, preview: `/previews/${photo.id}`, sample: false, originalDimensions,
     originalFormat: original_format ?? undefined, originalBytes: original_bytes ?? undefined,
     originalColourProfile: original_colour_profile ?? undefined, imageDescription: image_description ?? undefined,

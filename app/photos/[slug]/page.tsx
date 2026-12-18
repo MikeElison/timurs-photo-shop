@@ -42,7 +42,7 @@ export default async function PhotoPage({ params }: PhotoPageProps) {
       </figure>
       <div className="photo-sale">
         <dl className="photo-specification">
-          {!photo.originalDimensions && !photo.originalFormat && <div>
+          {photo.sample && <div>
             <dt>Preview dimensions</dt>
             <dd>{pixels.format(photo.width)} × {pixels.format(photo.height)} px</dd>
           </div>}

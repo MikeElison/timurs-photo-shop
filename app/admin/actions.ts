@@ -10,7 +10,7 @@ import { savePhotoDraft } from '../../lib/photo-upload';
 import { assertPhotoAssets } from '../../lib/photo-storage';
 import { previewWidths } from '../../lib/responsive-previews';
 import { storageFailureKind } from '../../lib/object-storage';
-import { captureDetailsFromForm, hiddenOriginalSpecsFromForm } from '../../lib/photo-metadata';
+import { captureDetailsFromForm, hiddenOriginalSpecsFromForm, type RawFormat } from '../../lib/photo-metadata';
 import { saveDirectPhotoDraft } from '../../lib/direct-photo-upload';
 import { logAdminAction } from '../../lib/admin-audit';
 export type ActionState = { message: string; conflict?: boolean; unconfirmed?: boolean };
@@ -27,14 +27,16 @@ const uploadConflicts = {
 const editConflict = { message: 'This photo changed since you opened it or is no longer available. Copy any edits you want to keep, then reload the editor.', conflict: true };
 export async function uploadPhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
   const admin = await requireAdmin(true);
+  let recognised: RawFormat | undefined;
   try {
     const fields = photoFields(form);
     const attemptId = form.get('attemptId');
     if (typeof attemptId !== 'string' || !isPhotoId(attemptId)) throw new InputError('Reload the upload form and try again.');
     const directUpload = form.get('directUploadId');
     let outcome;
-    if (typeof directUpload === 'string') outcome = await saveDirectPhotoDraft(admin, directUpload, attemptId, fields);
-    else {
+    if (typeof directUpload === 'string') {
+      outcome = await saveDirectPhotoDraft(admin, directUpload, attemptId, fields, format => { recognised = format; });
+    } else {
       const file = uploadFile(form.get('photo'));
       outcome = await savePhotoDraft(attemptId, fields, Buffer.from(await file.arrayBuffer()), undefined, file.name);
     }
@@ -43,7 +45,7 @@ export async function uploadPhoto(_previous: ActionState, form: FormData): Promi
     logAdminAction('draft_saved', admin, attemptId);
   } catch (error) { return failure(error); }
   refresh();
-  redirect('/admin?saved=upload', RedirectType.replace);
+  redirect('/admin?saved=upload' + (recognised ? '&raw=' + recognised : ''), RedirectType.replace);
 }
 export async function updatePhoto(_previous: ActionState, form: FormData): Promise<ActionState> {
   const admin = await requireAdmin(true);

@@ -82,6 +82,7 @@ test('the photo form lists .jpeg and saves its original and watermarked preview'
     assert.equal(draft.published, false);
     assert.equal(draft.original_format, 'jpeg');
     assert.deepEqual(draft.capture_details.OriginalFilename, { value: 'original.jpeg', visible: false });
+    await page.locator('.admin-photo').filter({ hasText: title }).getByText('Original file · JPEG (.jpg)').waitFor();
     const directory = `.local-data/photos/${draft.id}`;
     assert.deepEqual(await readFile(`${directory}/original`), original);
     const preview = await sharp(`${directory}/preview.jpg`).raw().toBuffer();
@@ -90,6 +91,46 @@ test('the photo form lists .jpeg and saves its original and watermarked preview'
     await context.close();
     const { rows } = await db.query<{ id: string }>('DELETE FROM photos WHERE title=$1 RETURNING id', [title]);
     await Promise.all(rows.map(photo => removePhoto(photo.id)));
+  }
+});
+
+test('Admin and buyers see the sold RAW specifications and respect hidden fields on older drafts', async () => {
+  const photo = randomUUID();
+  const context = await browser.newContext({ viewport: { width: 320, height: 760 } });
+  const visitor = await browser.newPage({ viewport: { width: 320, height: 760 } });
+  const title = 'RAW details ' + photo;
+  try {
+    await storePhoto(photo, Buffer.from('fixture'), await readFile(`.local-data/photos/${id}/preview.jpg`));
+    await db.query(`INSERT INTO photos(id,title,collection,description,width,height,prices,
+      original_format,original_width,original_height,original_bytes,capture_details)
+      VALUES($1,$2,'Tests','Test RAW',800,600,$3,'nef',6064,4040,33554432,$4)`,
+    [photo, title, prices, { OriginalFilename: { value: 'private.JPEG', visible: false } }]);
+    await context.addCookies([{ name: 'timurs_admin', value: adminSession, url: testOrigin }]);
+    const admin = await context.newPage();
+    await admin.goto(testOrigin + '/admin?saved=upload&raw=nef');
+    assert.match(await admin.locator('.success').innerText(), /Buyers will receive NEF \(\.nef\)/);
+    const card = admin.locator('.admin-photo').filter({ hasText: title });
+    await card.getByText('Original file · NEF (.nef)').waitFor();
+    await card.getByRole('link', { name: 'Edit ' + title }).click();
+    await admin.getByText('Original file and camera details', { exact: true }).click();
+    const details = admin.locator('.original-photo-details');
+    for (const value of ['6,064 × 4,040 px', 'NEF (.nef)', '32 MiB']) await details.getByText(value, { exact: true }).waitFor();
+    assert.equal(await admin.locator('[name=capture-OriginalFilename]').inputValue(), 'private.nef');
+    assert.equal(await admin.locator('[name=show-OriginalFilename]').isChecked(), false);
+    await admin.locator('[name=status]').selectOption('published');
+    await admin.getByRole('button', { name: 'Save changes' }).click();
+    await admin.getByText('Saved and published to the gallery.', { exact: true }).waitFor();
+    await visitor.goto(`${testOrigin}/photos/photo-${photo}`);
+    const specs = visitor.locator('.photo-specification');
+    for (const value of ['6,064 × 4,040 px', 'NEF (.nef)', '32 MiB']) await specs.getByText(value, { exact: true }).waitFor();
+    assert.doesNotMatch(await visitor.content(), /private\.(?:nef|jpeg)|Preview dimensions/i);
+    assert.doesNotMatch(await specs.innerText(), /800 × 600/);
+    assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), 320);
+  } finally {
+    await context.close();
+    await visitor.close();
+    await db.query('DELETE FROM photos WHERE id=$1', [photo]);
+    await removePhoto(photo);
   }
 });
 

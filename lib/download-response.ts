@@ -2,7 +2,7 @@ import { originalInfo, readOriginal } from './photo-storage';
 import { downloadEntitlement, startDownload } from './download-entitlement';
 import { isShopRuntime, shopHeaders, validToken } from './security';
 import { isPhotoId } from './catalog-validation';
-import { rawFormat } from './photo-metadata';
+import { downloadExtension, rawFormat } from './photo-metadata';
 import { contentRange, parseByteRange, resolveByteRange, type OriginalRange } from './download-range';
 
 const privateHeaders = {
@@ -28,7 +28,7 @@ export async function downloadResponse(method: string | undefined, requestHeader
     ...privateHeaders,
     'Accept-Ranges': 'bytes',
     'Content-Type': raw ? 'application/octet-stream' : type === 'image/png' ? 'image/png' : 'image/jpeg',
-    'Content-Disposition': `attachment; filename="timurs-${order.id}.${raw ?? (type === 'image/png' ? 'png' : 'jpg')}"`,
+    'Content-Disposition': `attachment; filename="timurs-${order.id}.${downloadExtension(raw ?? (type === 'image/png' ? 'png' : 'jpeg'))}"`,
     ...(size !== undefined && { 'Content-Length': String(size) }),
     ...(etag && { ETag: etag }),
   });

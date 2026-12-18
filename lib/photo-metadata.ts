@@ -17,10 +17,31 @@ export function uploadFormat(name: string): UploadFormat | undefined {
   return rawFormat(name);
 }
 
-// NEF uses a TIFF container in either byte order. The server still verifies the format with ExifTool.
-export function hasTiffHeader(bytes: Uint8Array) {
-  return (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 42 && bytes[3] === 0)
-    || (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 42);
+// A routing hint only. The server independently checks the stored bytes and the RAW metadata.
+export const rawHeaderLength = 12;
+export function hasRawHeader(bytes: Uint8Array) {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return false;
+  const header = String.fromCharCode(...bytes.subarray(0, rawHeaderLength));
+  return ['II*\x00', 'MM\x00*', 'IIRO', 'IIRS', 'MMOR', 'MMSR', 'IIU\x00', 'MM\x00U', 'FUJIFILM']
+    .some(signature => header.startsWith(signature)) || header.slice(4) === 'ftypcrx ';
+}
+
+export function downloadExtension(format: UploadFormat) {
+  return format === 'jpeg' ? 'jpg' : format;
+}
+
+export function fileFormatLabel(format: UploadFormat) {
+  return `${format.toUpperCase()} (.${downloadExtension(format)})`;
+}
+
+// Keep the private stem, including dots, and reserve space for the verified RAW suffix.
+export function rawFilename(filename: string, format: RawFormat) {
+  const stem = filename.split(/[\\/]/).at(-1)!.replace(/\.[^.]+$/, '');
+  const suffix = '.' + format;
+  const base = stem.toLowerCase().endsWith(suffix) ? stem.slice(0, -suffix.length) : stem;
+  // Avoid cutting a Unicode character in half at the editor's length limit.
+  const bounded = base.slice(0, 200 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+  return (bounded || 'original') + suffix;
 }
 
 export const captureFields = [
@@ -66,7 +87,7 @@ export function originalSpecs(photo: Photo): { key: OriginalSpec; label: string;
   if (dimensions) {
     rows.push({ key: 'dimensions', label: 'Original dimensions', value: `${pixelFormat.format(dimensions.width)} × ${pixelFormat.format(dimensions.height)} px` });
   }
-  if (photo.originalFormat) rows.push({ key: 'format', label: 'File format', value: photo.originalFormat.toUpperCase() });
+  if (photo.originalFormat) rows.push({ key: 'format', label: 'File format', value: fileFormatLabel(photo.originalFormat) });
   if (photo.originalBytes) rows.push({ key: 'size', label: 'Download size', value: downloadSize(photo.originalBytes) });
   if (dimensions) rows.push({ key: 'aspect', label: 'Aspect ratio', value: aspectRatio(dimensions) });
   if (photo.originalColourProfile) rows.push({ key: 'profile', label: 'Colour profile', value: photo.originalColourProfile });

@@ -1,18 +1,18 @@
 import 'server-only';
 import { ExifTool } from 'exiftool-vendored';
 import { execFile } from 'node:child_process';
-import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { link, mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { InputError } from './catalog-validation';
-import { captureFields, hasTiffHeader, rawFormats, type CaptureDetails, type RawFormat } from './photo-metadata';
+import { captureFields, hasRawHeader, rawFilename, rawHeaderLength, type CaptureDetails, type RawFormat } from './photo-metadata';
+import { rawMetadata, rawTagArgs } from './raw-metadata';
 import { makePreview } from './photo-storage';
 
 const readArgs = [
   ...captureFields.filter(([key]) => key !== 'OriginalFilename' && key !== 'Orientation').map(([key]) => '-' + key),
-  '-FileType', '-RawImageCroppedSize', '-ImageSize', '-RawImageWidth', '-RawImageHeight', '-Orientation#',
-  '-LensID', '-InternalSerialNumber', '-CameraOwnerName', '-ProfileDescription',
+  '-Orientation#', '-LensID', '-InternalSerialNumber', '-CameraOwnerName',
 ];
 const orientationLabels = ['Horizontal', 'Mirrored horizontally', 'Rotated 180°', 'Mirrored vertically',
   'Transposed', 'Rotated 90° clockwise', 'Transverse', 'Rotated 90° anticlockwise'];
@@ -67,26 +67,20 @@ export async function readImageDetails(source: Buffer | string, filename: string
   }
 }
 
-function detectedRawFormat(fileType: unknown) {
-  const name = typeof fileType === 'string' ? fileType.toLowerCase() : undefined;
-  return rawFormats.find(format => format === name);
-}
-
-async function isTiffFile(source: Buffer | string) {
-  if (typeof source !== 'string') return hasTiffHeader(source);
+async function possibleRaw(source: Buffer | string) {
+  if (typeof source !== 'string') return hasRawHeader(source);
   const file = await open(source, 'r');
   try {
-    const header = Buffer.alloc(4);
+    const header = Buffer.alloc(rawHeaderLength);
     const { bytesRead } = await file.read(header);
-    return bytesRead === header.length && hasTiffHeader(header);
+    return hasRawHeader(header.subarray(0, bytesRead));
   } finally { await file.close(); }
 }
 
-export async function readTiffRawFormat(source: Buffer | string) {
+export async function readRawFormat(source: Buffer | string) {
   try {
-    if (!await isTiffFile(source)) return undefined;
-    const tags = await readImageTags(source, ['-FileType']);
-    return detectedRawFormat(tags.FileType);
+    if (!await possibleRaw(source)) return undefined;
+    return rawMetadata({ ...await readImageTags(source, rawTagArgs) })?.format;
   } catch { return undefined; }
 }
 
@@ -98,16 +92,6 @@ async function withExifTool<T>(use: (tool: ExifTool) => Promise<T>) {
   const tool = new ExifTool({ maxProcs: 1, taskTimeoutMillis: 8_000, taskRetries: 0 });
   try { return await use(tool); }
   finally { await tool.end(); }
-}
-
-function rawDimensions(tags: Record<string, unknown>) {
-  const pair = [tags.RawImageCroppedSize, tags.ImageSize].map(value => detailValue(value).match(/^(\d+)\s*[x ]\s*(\d+)$/i))
-    .find(Boolean);
-  const width = Number(tags.RawImageWidth) || Number(pair?.[1]);
-  const height = Number(tags.RawImageHeight) || Number(pair?.[2]);
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || width * height > 500_000_000) return {};
-  return Number(tags.Orientation) >= 5 && Number(tags.Orientation) <= 8
-    ? { originalWidth: height, originalHeight: width } : { originalWidth: width, originalHeight: height };
 }
 
 async function renderRawPreview(path: string, folder: string) {
@@ -132,30 +116,35 @@ async function renderRawPreview(path: string, folder: string) {
   } finally { renderingRaw = false; }
 }
 
-export async function readRawDetails(path: string, folder: string, filename: string, expected: RawFormat) {
-  const { tags, embedded } = await withExifTool(async tool => {
-    const tags = { ...await tool.readRaw(path, { readArgs }) } as Record<string, unknown>;
-    const format = detectedRawFormat(tags.FileType);
-    if (!format) throw new InputError('The contents do not match a supported camera RAW format. Check the original file and try again.');
-    if (format !== expected) throw rawExtensionError(format);
+export async function readRawDetails(path: string, folder: string, filename: string, expected: RawFormat | 'auto') {
+  const { details, embedded } = await withExifTool(async tool => {
+    const tags = await tool.readRaw(path, { readArgs: [...new Set([...rawTagArgs, ...readArgs])] }).catch(() => undefined);
+    const details = tags && !tags.errors?.length && rawMetadata({ ...tags });
+    if (!details) throw new InputError('The contents do not match a supported camera RAW format. Check that the original file is complete or export a JPEG or PNG.');
+    if (expected !== 'auto' && details.format !== expected) throw rawExtensionError(details.format);
+
+    // Some cameras need the correct suffix for extraction. Only after identification,
+    // give the same private temporary file a second name without copying its contents.
+    const previewPath = expected === 'auto' ? join(folder, 'verified.' + details.format) : path;
+    if (previewPath !== path) await link(path, previewPath);
 
     for (const tag of ['JpgFromRaw', 'PreviewImage', 'OtherImage'] as const) {
       const image = join(folder, tag + '.jpg');
       try {
-        await tool.extractBinaryTag(tag, path, image);
+        await tool.extractBinaryTag(tag, previewPath, image);
         const size = (await stat(image)).size;
         if (!size || size > 32 * 1024 * 1024) continue;
         const bytes = await readFile(image);
         if (bytes[0] !== 0xff || bytes[1] !== 0xd8) continue;
-        return { tags, embedded: await makePreview(bytes, { orientation: Number(tags.Orientation) }) };
+        return { details, embedded: await makePreview(bytes, { orientation: Number(details.capture.Orientation) }) };
       } catch { /* Other camera makers use different preview tags. */ }
     }
-    return { tags, embedded: undefined };
+    return { details, embedded: undefined };
   });
   return {
     processed: embedded ?? await renderRawPreview(path, folder),
     previewSource: embedded ? 'embedded' : 'rendered',
-    format: expected, ...rawDimensions(tags), colourProfile: detailValue(tags.ProfileDescription) || null,
-    capture: captureDetails(tags, filename),
+    format: details.format, originalWidth: details.originalWidth, originalHeight: details.originalHeight, colourProfile: null,
+    capture: captureDetails(details.capture, rawFilename(filename, details.format)),
   };
 }

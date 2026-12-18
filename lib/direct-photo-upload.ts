@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { InputError, isPhotoId, type photoFields } from './catalog-validation';
 import { db } from './db';
 import { directPhotoUploadsEnabled, objectClient, storageFailureKind, uploadStorage } from './object-storage';
-import { hasTiffHeader, uploadFormat, type UploadFormat } from './photo-metadata';
+import { hasRawHeader, rawHeaderLength, uploadFormat, type RawFormat, type UploadFormat } from './photo-metadata';
 import { photoFingerprint, prepareImageDraft, savePreparedDraft } from './photo-upload';
 import { readRawDetails, withPhotoFolder } from './read-photo-details';
 import { MAX_RAW_UPLOAD_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_MIB } from './upload-limits';
@@ -17,7 +17,7 @@ import { MAX_RAW_UPLOAD_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_MIB } from './upload
 const objectKey = (id: string) => 'raw-incoming/' + id;
 const fileType = 'application/octet-stream';
 
-function checkUploadSize(bytes: number, format: UploadFormat) {
+function checkUploadSize(bytes: number, format: UploadFormat | 'auto') {
   if (format === 'jpeg' || format === 'png') {
     if (bytes > MAX_UPLOAD_BYTES) throw new InputError(`Choose a JPEG or PNG up to ${MAX_UPLOAD_MIB} MiB.`);
   } else if (bytes > MAX_RAW_UPLOAD_BYTES) throw new InputError('Choose a supported camera RAW file up to 250 MiB.');
@@ -35,8 +35,8 @@ export async function startDirectPhotoUpload(email: string, form: FormData) {
     throw new InputError('Choose a valid JPEG, PNG or supported camera RAW file.');
   }
   // The browser hint only affects the temporary upload allowance. Keep the original name and extension.
-  const possibleNef = extension === 'jpeg' && form.get('nefCandidate') === '1';
-  checkUploadSize(byteCount, possibleNef ? 'nef' : extension);
+  const possibleRaw = extension === 'jpeg' && (form.get('rawCandidate') === '1' || form.get('nefCandidate') === '1');
+  checkUploadSize(byteCount, possibleRaw ? 'auto' : extension);
   const id = randomUUID();
   const storage = uploadStorage(id);
   if (storage.backend !== 's3' || !directPhotoUploadsEnabled()) throw new InputError('Direct uploads require private Amazon S3 storage.');
@@ -52,7 +52,8 @@ export async function startDirectPhotoUpload(email: string, form: FormData) {
   return { id, ...signed };
 }
 
-export async function saveDirectPhotoDraft(email: string, id: string, attempt: string, fields: ReturnType<typeof photoFields>) {
+export async function saveDirectPhotoDraft(email: string, id: string, attempt: string, fields: ReturnType<typeof photoFields>,
+  onRecognised?: (format: RawFormat) => void) {
   if (!isPhotoId(id)) throw new InputError('Start the photo upload again.');
   const result = await db.query<{ bucket: string; extension: string; original_name: string; byte_count: number }>(
     `SELECT bucket,extension,original_name,byte_count FROM raw_photo_uploads
@@ -67,7 +68,8 @@ export async function saveDirectPhotoDraft(email: string, id: string, attempt: s
   const client = objectClient();
   const outcome = await withPhotoFolder(async folder => {
     // The browser uploads directly to S3. Process from a private temporary file with bounded memory.
-    const path = join(folder, 'original.' + extension);
+    // A .jpeg suffix can make ExifTool read ORF and RW2 as ordinary TIFFs.
+    const path = join(folder, extension === 'jpeg' || extension === 'png' ? 'original' : 'original.' + extension);
     const hash = photoFingerprint(fields);
     const signal = AbortSignal.timeout(120_000);
     const object = await client.send(new GetObjectCommand({ Bucket: intent.bucket, Key: key }), { abortSignal: signal }).catch(error => {
@@ -79,7 +81,7 @@ export async function saveDirectPhotoDraft(email: string, id: string, attempt: s
       await body?.transformToWebStream().cancel();
       throw new InputError('The photo upload is incomplete. Upload it again.');
     }
-    const header = Buffer.alloc(4);
+    const header = Buffer.alloc(rawHeaderLength);
     let bytesRead = 0;
     const verify = new Transform({
       transform(chunk: Buffer, _encoding, callback) {
@@ -93,14 +95,14 @@ export async function saveDirectPhotoDraft(email: string, id: string, attempt: s
     await pipeline(Readable.fromWeb(body.transformToWebStream() as Parameters<typeof Readable.fromWeb>[0]), verify,
       createWriteStream(path, { flags: 'wx', mode: 0o600 }), { signal });
     if (bytesRead !== intent.byte_count) throw new InputError('The photo upload is incomplete. Upload it again.');
-    // Inspect the actual object independently of the browser. Keep the temporary .jpeg name
-    // so ExifTool must identify NEF from the contents before any permanent copy is made.
-    const format = extension === 'jpeg' && hasTiffHeader(header.subarray(0, bytesRead)) ? 'nef' : extension;
+    // A JPEG name can be misleading. Never pass an assumed RAW extension to identification.
+    const format = extension === 'jpeg' && hasRawHeader(header.subarray(0, bytesRead)) ? 'auto' : extension;
     checkUploadSize(bytesRead, format);
     const type = format === 'jpeg' ? 'image/jpeg' : format === 'png' ? 'image/png' : fileType;
     return savePreparedDraft(attempt, fields, hash.digest('hex'), { bucket: intent.bucket, key, etag: object.ETag, type }, async () => {
       if (format === 'jpeg' || format === 'png') return prepareImageDraft(path, intent.original_name, format);
       const raw = await readRawDetails(path, folder, intent.original_name, format);
+      if (format === 'auto') onRecognised?.(raw.format);
       return {
         ...raw.processed, format: raw.format, byteLength: bytesRead, colourProfile: raw.colourProfile,
         originalWidth: raw.originalWidth, originalHeight: raw.originalHeight, capture: raw.capture,

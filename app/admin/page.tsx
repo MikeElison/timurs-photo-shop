@@ -11,6 +11,7 @@ import Pagination from '../../components/Pagination';
 import { ADMIN_PHOTO_PAGE_SIZE, pageCount, parsePage } from '../../lib/pagination';
 import { isStagingRuntime } from '../../lib/security';
 import { pendingPhotoDeletions } from '../../lib/photo-deletion';
+import { fileFormatLabel, rawFormats } from '../../lib/photo-metadata';
 export const metadata: Metadata = { title: 'Photo administration | Timurs' };
 export const dynamic = 'force-dynamic';
 const ukTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
@@ -20,11 +21,12 @@ function PhotoTime({ date }: { date: Date | null }) {
 }
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{
-  page?: string; lead?: string; unpublish?: string; saved?: string; deletion?: string; q?: string; visibility?: string; sort?: string; direction?: string;
+  page?: string; lead?: string; unpublish?: string; saved?: string; raw?: string; deletion?: string; q?: string; visibility?: string; sort?: string; direction?: string;
 }> }) {
   await requireAdmin();
   const staging = isStagingRuntime();
   const params = await searchParams;
+  const recognised = rawFormats.find(format => format === params.raw);
   const page = parsePage(params.page);
   const filters = collectionFilters(params.q, params.visibility, params.sort, params.direction);
   const view = collectionView(params);
@@ -56,7 +58,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     <Link href="/">← View gallery</Link>
     <p className="eyebrow">{staging ? 'PRIVATE STAGING' : 'LOCAL DEVELOPMENT ONLY'}</p>
     <h1>Your collection</h1>
-    {params.saved === 'upload' && <p className="success" role="status">Photo uploaded and saved as a draft.</p>}
+    {params.saved === 'upload' && <p className="success" role="status">Photo uploaded and saved as a draft.
+      {recognised && ` The shop recognised a RAW original. Buyers will receive ${fileFormatLabel(recognised)}.`}</p>}
     {params.saved === 'published' && <p className="success" role="status">Saved and published to the gallery.</p>}
     {params.saved === 'draft' && <p className="success" role="status">Changes saved. The photo is a draft.</p>}
     {params.deletion === 'done' && <p className="success" role="status">Photo and its files permanently deleted.</p>}
@@ -108,6 +111,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <div className="admin-photo-details">
         <h3>{photo.title}</h3>
         <p>{photo.collection}</p>
+        {photo.originalFormat && <p>Original file · {fileFormatLabel(photo.originalFormat)}</p>}
         <p className="admin-photo-status">
           <span className="eyebrow">{photo.published ? 'Published' : 'Draft'}</span>
           {leadPhoto?.id === photo.id && <strong className="admin-photo-lead">

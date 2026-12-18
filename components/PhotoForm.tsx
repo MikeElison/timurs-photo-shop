@@ -7,7 +7,7 @@ import PriceEditor from './PriceEditor';
 import { MAX_RAW_UPLOAD_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_MIB } from '../lib/upload-limits';
 import { isPhotoId } from '../lib/catalog-validation';
 import { collectionHref } from '../lib/admin-search';
-import { hasTiffHeader, rawFormat, rawFormats, uploadFormat } from '../lib/photo-metadata';
+import { hasRawHeader, rawFormat, rawFormats, rawHeaderLength, uploadFormat } from '../lib/photo-metadata';
 import OriginalPhotoDetails from './OriginalPhotoDetails';
 type EditablePhoto = Photo & { id: string; published: boolean; revision: number };
 
@@ -20,7 +20,7 @@ async function fileProblem(file: File | undefined, directUploadEnabled: boolean)
   if (file.size <= MAX_UPLOAD_BYTES) return '';
   if (directUploadEnabled && uploadFormat(file.name) === 'jpeg') {
     try {
-      if (hasTiffHeader(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+      if (hasRawHeader(new Uint8Array(await file.slice(0, rawHeaderLength).arrayBuffer()))) {
         return file.size > MAX_RAW_UPLOAD_BYTES ? 'Choose a RAW file up to 250 MiB.' : '';
       }
     } catch { return 'Could not read this file. Select it again.'; }
@@ -30,7 +30,7 @@ async function fileProblem(file: File | undefined, directUploadEnabled: boolean)
 
 async function uploadDirectly(file: File, attemptId: string) {
   const request = new URLSearchParams({ name: file.name, size: String(file.size), attemptId });
-  if (file.size > MAX_UPLOAD_BYTES && uploadFormat(file.name) === 'jpeg') request.set('nefCandidate', '1');
+  if (file.size > MAX_UPLOAD_BYTES && uploadFormat(file.name) === 'jpeg') request.set('rawCandidate', '1');
   const signed = await fetch('/admin/photos/direct-upload', { method: 'POST', body: request });
   const data = await signed.json().catch(() => null);
   if (!signed.ok || !data?.url || !isPhotoId(data.id)) {
@@ -114,7 +114,7 @@ export default function PhotoForm({ photo, view = {}, directUploadEnabled = fals
           aria-invalid={!!fileError} aria-describedby="new-photo-limit new-photo-error"
           onChange={event => void checkFile(event.currentTarget)}/>
         <small id="new-photo-limit">JPEG (.jpg or .jpeg) or PNG · up to {MAX_UPLOAD_MIB} MiB and 50 megapixels.
-          {directUploadEnabled && ' Supported camera RAW files · up to 250 MiB. The shop saves Nikon NEF files as RAW even when their names end in .jpg or .jpeg.'} The shop creates the watermarked preview automatically. The original stays private.</small>
+          {directUploadEnabled && ' Supported camera RAW files · up to 250 MiB. You can select a RAW file even if its name ends in .jpg or .jpeg. The shop checks the file and uses the recognised format.'} The shop creates the watermarked preview automatically. The original stays private.</small>
         <span id="new-photo-error" className="form-error" role="status">{fileError}</span>
       </label>}
       <label>Title<input name="title" maxLength={120} defaultValue={photo?.title} required/></label>

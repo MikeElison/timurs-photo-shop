@@ -54,16 +54,20 @@ function sensorOnlyDng() {
   return Buffer.concat([header, ...extra, pixels]);
 }
 
-test('RAW with only sensor data goes through the installed renderer and creates a JPEG preview', async () => {
-  await withPhotoFolder(async folder => {
-    const original = join(folder, 'sensor-only.dng');
-    await writeFile(original, sensorOnlyDng());
-    const details = await readRawDetails(original, folder, 'sensor-only.dng', 'dng');
-    assert.equal(details.previewSource, 'rendered');
-    assert.deepEqual([details.originalWidth, details.originalHeight], [1200, 800]);
-    const preview = await sharp(details.processed.preview).metadata();
-    assert.equal(preview.format, 'jpeg');
-    assert.deepEqual([preview.width, preview.height], [600, 400]);
-    assert.equal(preview.exif, undefined);
+for (const [name, format] of [['sensor-only.dng', 'dng'], ['sensor-only.jpeg', 'auto']] as const) {
+  test(`${name} with only sensor data goes through the installed renderer and creates a JPEG preview`, async () => {
+    await withPhotoFolder(async folder => {
+      const original = join(folder, format === 'auto' ? 'original' : name);
+      await writeFile(original, sensorOnlyDng());
+      const details = await readRawDetails(original, folder, name, format);
+      assert.equal(details.format, 'dng');
+      assert.equal(details.capture.OriginalFilename?.value, 'sensor-only.dng');
+      assert.equal(details.previewSource, 'rendered');
+      assert.deepEqual([details.originalWidth, details.originalHeight], [1200, 800]);
+      const preview = await sharp(details.processed.preview).metadata();
+      assert.equal(preview.format, 'jpeg');
+      assert.deepEqual([preview.width, preview.height], [600, 400]);
+      assert.equal(preview.exif, undefined);
+    });
   });
-});
+}

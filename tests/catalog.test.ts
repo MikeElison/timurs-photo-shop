@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { MIN_SALE_PRICE, parsePrice, photoFields, isPhotoId, uploadFile } from '../lib/catalog-validation';
-import { hasTiffHeader, uploadFormat } from '../lib/photo-metadata';
+import { fileFormatLabel, hasRawHeader, rawFilename, rawFormats, uploadFormat } from '../lib/photo-metadata';
+import { rawMetadata } from '../lib/raw-metadata';
 import { makePreview } from '../lib/photo-storage';
 import { currencies } from '../lib/photos';
 
@@ -37,15 +38,56 @@ test('file identifiers cannot contain paths', () => {
   assert.equal(isPhotoId('02f63074-2c30-42ae-bf91-1b82d4361256'), true);
   for (const value of ['../original', '/etc/passwd', 'quiet-tide', '02f63074-2c30-42ae-bf91-1b82d4361256/../']) assert.equal(isPhotoId(value), false);
 });
-test('JPEG names accept either case and only complete TIFF headers qualify for a NEF check', () => {
+test('JPEG names accept either case and complete RAW container signatures trigger inspection', () => {
   for (const name of ['camera.jpg', 'camera.JPEG', 'camera.JpEg']) assert.equal(uploadFormat(name), 'jpeg');
-  for (const header of [[0x49, 0x49, 42, 0], [0x4d, 0x4d, 0, 42]]) {
-    assert.equal(hasTiffHeader(Uint8Array.from(header)), true);
-    assert.equal(hasTiffHeader(Uint8Array.from(header.slice(0, 3))), false);
+  for (const header of ['II*\0', 'MM\0*', 'IIRO', 'IIRS', 'MMOR', 'MMSR', 'IIU\0', 'MM\0U', 'FUJIFILM', '\0\0\0\x18ftypcrx ']) {
+    assert.equal(hasRawHeader(Buffer.from(header)), true);
+    assert.equal(hasRawHeader(Buffer.from(header.slice(0, -1))), false);
   }
   for (const header of [[0xff, 0xd8, 0xff, 0xe1], [0x89, 0x50, 0x4e, 0x47], [0x49, 0x49, 0, 42]]) {
-    assert.equal(hasTiffHeader(Uint8Array.from(header)), false);
+    assert.equal(hasRawHeader(Uint8Array.from(header)), false);
   }
+  assert.equal(hasRawHeader(Buffer.from('\0\0\0\x18ftypheic')), false);
+  assert.equal(hasRawHeader(Buffer.from('\xff\xd8\xff\xe1ftypcrx ', 'latin1')), false);
+});
+test('labels use the download extension and corrected names stay private, bounded and unambiguous', () => {
+  assert.equal(fileFormatLabel('jpeg'), 'JPEG (.jpg)');
+  assert.equal(fileFormatLabel('png'), 'PNG (.png)');
+  for (const format of rawFormats) {
+    assert.equal(fileFormatLabel(format), format.toUpperCase() + ' (.' + format + ')');
+    assert.equal(rawFilename('folder/camera.v1.' + format + '.JPEG', format), 'camera.v1.' + format);
+    assert.equal(rawFilename('a'.repeat(230) + '.JPG', format), 'a'.repeat(196) + '.' + format);
+    assert.equal(rawFilename('a'.repeat(195) + '📷.JPG', format), 'a'.repeat(195) + '.' + format);
+  }
+});
+test('RAW specifications come from the sensor directory and follow the file orientation', () => {
+  const thumbnail = {
+    'File:FileType': 'NEF', 'IFD0:ImageWidth': 160, 'IFD0:ImageHeight': 120, 'IFD0:SubfileType': 1,
+    'IFD0:Compression': 'Uncompressed', 'IFD0:BitsPerSample': '8 8 8', 'IFD0:Orientation': 6,
+    'Composite:ImageSize': '160x120', 'ICC_Profile:ProfileDescription': 'JPEG preview profile', 'Nikon:ColorSpace': 'sRGB',
+  };
+  const raw = rawMetadata({ ...thumbnail, 'SubIFD1:ImageWidth': 6064, 'SubIFD1:ImageHeight': 4040,
+    'SubIFD1:PhotometricInterpretation': 32803, 'SubIFD1:BitsPerSample': 14, 'SubIFD1:Compression': 'Nikon NEF Compressed' });
+  assert.deepEqual([raw?.originalWidth, raw?.originalHeight], [4040, 6064]);
+  assert.equal(raw?.capture.BitsPerSample, 14);
+  assert.equal(raw?.capture.Compression, 'Nikon NEF Compressed');
+  assert.equal(raw?.capture.ColorSpace, undefined);
+  assert.equal(raw?.capture.ProfileDescription, undefined);
+  const missing = rawMetadata(thumbnail);
+  assert.equal(missing?.originalWidth, undefined);
+  assert.equal(missing?.originalHeight, undefined);
+  assert.equal(missing?.capture.BitsPerSample, undefined);
+  assert.equal(missing?.capture.Compression, undefined);
+});
+test('a generic TIFF, camera name, metadata label or JPEG preview alone cannot select a RAW format', () => {
+  const tiff = { 'File:FileType': 'TIFF', 'IFD0:Make': 'SONY', 'IFD0:Model': 'ILCE-1', 'XMP:FileType': 'ARW' };
+  const sensor = { 'SubIFD:PhotometricInterpretation': 32803, 'SubIFD:SonyRawFileType': 'Sony Uncompressed 14-bit RAW' };
+  assert.equal(rawMetadata(tiff), undefined);
+  assert.equal(rawMetadata({ ...tiff, ...sensor, 'SubIFD:SubfileType': 1 }), undefined);
+  assert.equal(rawMetadata({ ...tiff, ...sensor })?.format, 'arw');
+  assert.equal(rawMetadata({ ...tiff, ...sensor, 'File:FileType': 'JPEG' }), undefined);
+  assert.equal(rawMetadata({ ...tiff, ...sensor, 'File:FileType': 'CRM' }), undefined);
+  assert.equal(rawMetadata({ ...tiff, ...sensor, 'File:FileType': 'ARW', 'ExifTool:Error': 'Incomplete file' }), undefined);
 });
 test('preview is resized, watermarked, metadata stripped; original buffer is unchanged', async () => {
   const input = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: '#497c8e' } }).jpeg().withMetadata({ exif: { IFD0: { Artist: 'Private artist metadata' } } }).toBuffer();

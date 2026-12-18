@@ -13,13 +13,21 @@ An administrator email link works once and lasts ten minutes. Request a fresh on
 
 ## Upload a photograph
 
-1. Choose **Add a new photo**. Under **Original image**, select the file the buyer should receive. JPEG and PNG can be up to 50 MiB (about 52 MB in Finder) and 50 megapixels. When the form offers RAW uploads, supported camera files such as ARW and DNG can be up to 250 MiB (about 262 MB in Finder). The file chooser shows the accepted formats.
+1. Choose **Add a new photo**. Under **Original image**, select the one file the buyer should receive. JPEG (`.jpg` or `.jpeg`) and PNG can be up to 50 MiB (about 52 MB in Finder) and 50 megapixels. When the form offers RAW uploads, the limit for a supported RAW file is 250 MiB (about 262 MB in Finder).
 2. Fill in **Title**, **Collection**, and **Description**. Use the same collection name on photographs that belong together. In **Image description for accessibility**, describe what someone would see in the image in one sentence.
 3. Under **Licence prices**, start with **Personal (GBP)** and **Commercial (GBP)**. You can let the shop suggest prices in euros (EUR) and US dollars (USD), or enter them yourself. Check all six amounts before saving. The practice forms show minimums of £0.30, €0.50, and US$0.50.
 4. Choose **Upload and save draft**. You may see **Uploading the original…** while the shop receives the file, then **Creating the watermarked preview…** while it makes the smaller picture visitors will see. Give larger RAW files time to finish. The buyer receives the original file you selected.
-5. In **Your collection**, look for **Photo uploaded and saved as a draft.** The **DRAFT** label means the photo is hidden from visitors. Use **Edit** to check the preview before putting it on sale.
+5. In **Your collection**, look for **Photo uploaded and saved as a draft.** The **DRAFT** label means the photo is hidden from visitors. Check **Original file** beside the photo, then use **Edit** to check the preview before putting it on sale.
 
-If the shop says it couldn’t confirm the save, choose **Open Your collection (opens in a new tab)** to check. If it’s missing, return to the same upload form and retry with the same photograph and details. If a file is refused, check the limits shown under **Original image** and try a supported file. For a repeated failure, tell Michael the file type, size, and exact message.
+### When a RAW file has a JPEG name
+
+Select the file as it is, even if the name ends in `.jpg` or `.jpeg`. There is no need to rename it, tick a box or supply a second photo. The shop checks for ARW, CR2, CR3, DNG, NEF, NRW, ORF, PEF, RAF, RW2, SRW and IIQ.
+
+For example, if `DSC_0076.jpeg` contains a Nikon RAW photograph, the confirmation shows **NEF (.nef)**. The buyer downloads the unchanged RAW file with a name ending in `.nef`. The shop makes a separate watermarked JPEG for the gallery. A genuine JPEG stays a JPEG and downloads as `.jpg`.
+
+If the shop cannot identify the file or make a preview, check that you have the complete original from the camera. If you want to sell a JPEG instead, export a JPEG from your photo editor. Changing the name alone leaves the contents unchanged.
+
+If the shop says it couldn’t confirm the save, choose **Open Your collection (opens in a new tab)** to check. If the draft is missing, return to the same form and retry with the same photograph and details. For a repeated failure, tell Michael the file type, size, and exact message.
 
 ### Use price suggestions
 
@@ -37,7 +45,9 @@ For example, if **Personal (EUR)** suggests €14.50 and you want €15.00, type
 
 ### Choose what buyers can see
 
-Open **Edit**, then **Original file and camera details**. Under **File specifications**, tick a box such as **Hide original dimensions** to keep that detail off the public page. Under **Capture and file metadata**, you can edit or add details such as the camera, lens, date, photographer, and location. Tick the box beside each value you want to display, such as **Show camera model to buyers**. Camera details from new uploads start hidden.
+Open **Edit**, then **Original file and camera details**. Under **File specifications**, check the original’s dimensions, file format and ending, download size, aspect ratio and colour profile where available. The shop leaves out details it cannot confirm. Tick **Hide file format** to hide both the format and the download ending, or **Hide original dimensions** to hide the pixel measurements.
+
+Under **Capture and file metadata**, you can edit or add the camera, lens, date, photographer and location. These fields start hidden. Tick **Show camera model to buyers** to share the model, for example. Leave **Show original filename to buyers** unticked to keep your own filename private. The buyer’s download uses the order reference in its name.
 
 These choices control the photo page. The buyer’s original includes the information stored inside that file, which might include the capture location or a camera serial number. If you want to keep that information private, prepare the file you wish to sell before uploading it. Check the visible details from the public photo page after publishing.
 
@@ -112,6 +122,6 @@ If **Worker needs attention** appears, open **Email outbox**, choose **Refresh d
 
 1. Sign in to Admin. Pick a photo approved for practice and give it a clear title, such as **TEST Evening light**. Fill in the description and prices, save a draft, review the watermarked preview, and publish. Choose **Use as lead photo**.
 2. Open a second browser or private window and enter the staging password. As a signed-out buyer, open the photo, select a licence, and buy using the test payment details Michael gives you. Use a fresh disposable buyer address ending in `.invalid` if you want to read the message in **Email outbox**.
-3. Find the payment in **Orders** and check it shows **Paid**. For a disposable address, find the message in **Email outbox** and choose **Download PDF receipt**. Paste the private link from the message into the buyer’s window. For an approved real address, use the attachment and link in the buyer’s inbox. Choose **Download original** and check the file opens.
+3. Find the payment in **Orders** and check it shows **Paid**. For a disposable address, find the message in **Email outbox** and choose **Download PDF receipt**. Paste the private link from the message into the buyer’s window. For an approved real address, use the attachment and link in the buyer’s inbox. Choose **Download original**. Check the file opens and its ending matches **Original file** in **Your collection**.
 4. In the buyer’s window, use **Resend purchase access** with the same address. After confirming guest access, follow **Create an account (optional) for future visits**. Verify the same address and look for the first purchase in **My purchases**.
 5. In Admin, choose **Unpublish photo**. Refresh the buyer’s gallery and look for the change. In **My purchases**, check the original remains available to the person who already bought it. Finish by signing out of administration and signing out of the buyer account.
