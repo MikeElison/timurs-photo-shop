@@ -59,6 +59,40 @@ test('nonce-protected pages can hydrate and open a private administrator link', 
   } finally { await page.close(); }
 });
 
+test('the photo form lists .jpeg and saves its original and watermarked preview', async () => {
+  const context = await browser.newContext();
+  const title = `JPEG upload ${randomUUID()}`;
+  try {
+    await context.addCookies([{ name: 'timurs_admin', value: adminSession, url: testOrigin }]);
+    const page = await context.newPage();
+    await page.goto(`${testOrigin}/admin/photos/new`);
+    const file = page.getByLabel('Original image');
+    const accepted = (await file.getAttribute('accept'))?.split(',');
+    assert.ok(accepted?.includes('.jpg') && accepted.includes('.jpeg') && accepted.includes('.png'));
+
+    const original = await sharp({ create: { width: 800, height: 600, channels: 3, background: 'white' } }).jpeg().toBuffer();
+    await file.setInputFiles({ name: 'original.jpeg', mimeType: 'application/octet-stream', buffer: original });
+    await page.getByLabel('Title', { exact: true }).fill(title);
+    await page.getByLabel('Collection', { exact: true }).fill('Tests');
+    await page.getByLabel('Description', { exact: true }).fill('Upload fixture');
+    await page.getByRole('button', { name: 'Upload and save draft' }).click();
+    await page.getByText('Photo uploaded and saved as a draft.', { exact: true }).waitFor();
+
+    const { rows: [draft] } = await db.query('SELECT id, published, original_format, capture_details FROM photos WHERE title=$1', [title]);
+    assert.equal(draft.published, false);
+    assert.equal(draft.original_format, 'jpeg');
+    assert.deepEqual(draft.capture_details.OriginalFilename, { value: 'original.jpeg', visible: false });
+    const directory = `.local-data/photos/${draft.id}`;
+    assert.deepEqual(await readFile(`${directory}/original`), original);
+    const preview = await sharp(`${directory}/preview.jpg`).raw().toBuffer();
+    assert.ok(preview.some(value => value < 220), 'The watermark must change the white image');
+  } finally {
+    await context.close();
+    const { rows } = await db.query<{ id: string }>('DELETE FROM photos WHERE title=$1 RETURNING id', [title]);
+    await Promise.all(rows.map(photo => removePhoto(photo.id)));
+  }
+});
+
 test('selecting a buyer type immediately filters Orders', async () => {
   const context = await browser.newContext();
   try {

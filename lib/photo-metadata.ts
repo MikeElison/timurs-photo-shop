@@ -3,17 +3,24 @@ import { aspectRatio, downloadSize, type Photo } from './photos';
 
 export const rawFormats = ['arw', 'cr2', 'cr3', 'dng', 'nef', 'nrw', 'orf', 'pef', 'raf', 'rw2', 'srw', 'iiq'] as const;
 export type RawFormat = typeof rawFormats[number];
+export type UploadFormat = 'jpeg' | 'png' | RawFormat;
 
 export function rawFormat(name: string): RawFormat | undefined {
   const ext = name.split('.').at(-1)?.toLowerCase();
   return name.includes('.') ? rawFormats.find(format => format === ext) : undefined;
 }
 
-export function uploadFormat(name: string): 'jpeg' | 'png' | RawFormat | undefined {
+export function uploadFormat(name: string): UploadFormat | undefined {
   const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase();
   if (extension === 'jpg' || extension === 'jpeg') return 'jpeg';
   if (extension === 'png') return 'png';
   return rawFormat(name);
+}
+
+// NEF uses a TIFF container in either byte order. The server still verifies the format with ExifTool.
+export function hasTiffHeader(bytes: Uint8Array) {
+  return (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 42 && bytes[3] === 0)
+    || (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 42);
 }
 
 export const captureFields = [

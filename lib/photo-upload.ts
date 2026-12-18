@@ -3,8 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { InputError, type photoFields } from './catalog-validation';
 import { db } from './db';
 import { uploadStorage, type StagedPhotoObject } from './object-storage';
-import type { CaptureDetails, RawFormat } from './photo-metadata';
-import { readImageDetails } from './read-photo-details';
+import type { CaptureDetails, UploadFormat } from './photo-metadata';
+import { rawExtensionError, readImageDetails, readTiffRawFormat } from './read-photo-details';
 import { makePreview, removePhoto, storePhoto } from './photo-storage';
 import { withPhotoUploadLock } from './photo-upload-lock';
 import { previewSizes } from './responsive-previews';
@@ -28,7 +28,7 @@ function savedOutcome(attempt: NonNullable<Awaited<ReturnType<typeof findAttempt
 const insertDraft = (_id: string, persist: () => Promise<boolean>) => persist();
 
 type ProcessedDraft = Omit<Awaited<ReturnType<typeof makePreview>>, 'format' | 'originalWidth' | 'originalHeight'> & {
-  format: 'jpeg' | 'png' | RawFormat;
+  format: UploadFormat;
   originalWidth: number | undefined;
   originalHeight: number | undefined;
   capture: CaptureDetails;
@@ -42,6 +42,11 @@ export async function prepareImageDraft(source: Buffer | string, filename: strin
   let processed;
   try { processed = await makePreview(source); }
   catch (error) {
+    const raw = await readTiffRawFormat(source);
+    if (raw) {
+      if (expected) throw rawExtensionError(raw);
+      throw new InputError(`This file contains ${raw.toUpperCase()} camera RAW data. Export a JPEG or PNG for this form, or upload the original on a shop with RAW uploads enabled.`);
+    }
     if (error instanceof InputError) throw error;
     throw new InputError('Could not read this image. Use a valid, single JPEG or PNG of at most 50 megapixels.');
   }

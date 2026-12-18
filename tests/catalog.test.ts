@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { MIN_SALE_PRICE, parsePrice, photoFields, isPhotoId, uploadFile } from '../lib/catalog-validation';
+import { hasTiffHeader, uploadFormat } from '../lib/photo-metadata';
 import { makePreview } from '../lib/photo-storage';
 import { currencies } from '../lib/photos';
 
@@ -35,6 +36,16 @@ test('each licence price must meet its currency floor', () => {
 test('file identifiers cannot contain paths', () => {
   assert.equal(isPhotoId('02f63074-2c30-42ae-bf91-1b82d4361256'), true);
   for (const value of ['../original', '/etc/passwd', 'quiet-tide', '02f63074-2c30-42ae-bf91-1b82d4361256/../']) assert.equal(isPhotoId(value), false);
+});
+test('JPEG names accept either case and only complete TIFF headers qualify for a NEF check', () => {
+  for (const name of ['camera.jpg', 'camera.JPEG', 'camera.JpEg']) assert.equal(uploadFormat(name), 'jpeg');
+  for (const header of [[0x49, 0x49, 42, 0], [0x4d, 0x4d, 0, 42]]) {
+    assert.equal(hasTiffHeader(Uint8Array.from(header)), true);
+    assert.equal(hasTiffHeader(Uint8Array.from(header.slice(0, 3))), false);
+  }
+  for (const header of [[0xff, 0xd8, 0xff, 0xe1], [0x89, 0x50, 0x4e, 0x47], [0x49, 0x49, 0, 42]]) {
+    assert.equal(hasTiffHeader(Uint8Array.from(header)), false);
+  }
 });
 test('preview is resized, watermarked, metadata stripped; original buffer is unchanged', async () => {
   const input = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: '#497c8e' } }).jpeg().withMetadata({ exif: { IFD0: { Artist: 'Private artist metadata' } } }).toBuffer();

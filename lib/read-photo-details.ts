@@ -1,12 +1,12 @@
 import 'server-only';
 import { ExifTool } from 'exiftool-vendored';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { InputError } from './catalog-validation';
-import { captureFields, rawFormats, type CaptureDetails, type RawFormat } from './photo-metadata';
+import { captureFields, hasTiffHeader, rawFormats, type CaptureDetails, type RawFormat } from './photo-metadata';
 import { makePreview } from './photo-storage';
 
 const readArgs = [
@@ -48,19 +48,50 @@ function captureDetails(tags: Record<string, unknown>, filename: string): Captur
   return details;
 }
 
+function readImageTags(source: Buffer | string, args: string[]) {
+  const read = (path: string) => withExifTool(tool => tool.readRaw(path, { readArgs: args }));
+  if (typeof source === 'string') return read(source);
+  return withPhotoFolder(async folder => {
+    const path = join(folder, 'original');
+    await writeFile(path, source, { mode: 0o600 });
+    return read(path);
+  });
+}
+
 export async function readImageDetails(source: Buffer | string, filename: string) {
-  const read = (path: string) => withExifTool(async tool => captureDetails(await tool.readRaw(path, { readArgs }), filename));
   try {
-    if (typeof source === 'string') return await read(source);
-    return await withPhotoFolder(async folder => {
-      const path = join(folder, 'original');
-      await writeFile(path, source, { mode: 0o600 });
-      return read(path);
-    });
+    return captureDetails({ ...await readImageTags(source, readArgs) }, filename);
   } catch {
     // A preview-safe JPEG or PNG can still be listed if its optional tags are unreadable.
     return captureDetails({}, filename);
   }
+}
+
+function detectedRawFormat(fileType: unknown) {
+  const name = typeof fileType === 'string' ? fileType.toLowerCase() : undefined;
+  return rawFormats.find(format => format === name);
+}
+
+async function isTiffFile(source: Buffer | string) {
+  if (typeof source !== 'string') return hasTiffHeader(source);
+  const file = await open(source, 'r');
+  try {
+    const header = Buffer.alloc(4);
+    const { bytesRead } = await file.read(header);
+    return bytesRead === header.length && hasTiffHeader(header);
+  } finally { await file.close(); }
+}
+
+export async function readTiffRawFormat(source: Buffer | string) {
+  try {
+    if (!await isTiffFile(source)) return undefined;
+    const tags = await readImageTags(source, ['-FileType']);
+    return detectedRawFormat(tags.FileType);
+  } catch { return undefined; }
+}
+
+export function rawExtensionError(format: RawFormat) {
+  return new InputError(`This file contains ${format.toUpperCase()} camera RAW data. Upload it with the .${format} filename extension.`);
 }
 
 async function withExifTool<T>(use: (tool: ExifTool) => Promise<T>) {
@@ -104,8 +135,9 @@ async function renderRawPreview(path: string, folder: string) {
 export async function readRawDetails(path: string, folder: string, filename: string, expected: RawFormat) {
   const { tags, embedded } = await withExifTool(async tool => {
     const tags = { ...await tool.readRaw(path, { readArgs }) } as Record<string, unknown>;
-    const format = typeof tags.FileType === 'string' ? tags.FileType.toLowerCase() : undefined;
-    if (format !== expected || !rawFormats.includes(expected)) throw new InputError('The contents do not match the supported camera RAW format shown in the filename.');
+    const format = detectedRawFormat(tags.FileType);
+    if (!format) throw new InputError('The contents do not match a supported camera RAW format. Check the original file and try again.');
+    if (format !== expected) throw rawExtensionError(format);
 
     for (const tag of ['JpgFromRaw', 'PreviewImage', 'OtherImage'] as const) {
       const image = join(folder, tag + '.jpg');

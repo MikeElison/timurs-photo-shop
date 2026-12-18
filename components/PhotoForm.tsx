@@ -7,21 +7,30 @@ import PriceEditor from './PriceEditor';
 import { MAX_RAW_UPLOAD_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_MIB } from '../lib/upload-limits';
 import { isPhotoId } from '../lib/catalog-validation';
 import { collectionHref } from '../lib/admin-search';
-import { rawFormat, rawFormats, uploadFormat } from '../lib/photo-metadata';
+import { hasTiffHeader, rawFormat, rawFormats, uploadFormat } from '../lib/photo-metadata';
 import OriginalPhotoDetails from './OriginalPhotoDetails';
 type EditablePhoto = Photo & { id: string; published: boolean; revision: number };
 
-function fileProblem(file: File | undefined, directUploadEnabled: boolean) {
+async function fileProblem(file: File | undefined, directUploadEnabled: boolean) {
   if (!file) return '';
   if (rawFormat(file.name)) {
     if (!directUploadEnabled) return 'RAW uploads require private Amazon S3 storage.';
     return file.size > MAX_RAW_UPLOAD_BYTES ? 'Choose a RAW file up to 250 MiB.' : '';
   }
-  return file.size > MAX_UPLOAD_BYTES ? `Choose a JPEG or PNG up to ${MAX_UPLOAD_MIB} MiB.` : '';
+  if (file.size <= MAX_UPLOAD_BYTES) return '';
+  if (directUploadEnabled && uploadFormat(file.name) === 'jpeg') {
+    try {
+      if (hasTiffHeader(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+        return file.size > MAX_RAW_UPLOAD_BYTES ? 'Choose a RAW file up to 250 MiB.' : '';
+      }
+    } catch { return 'Could not read this file. Select it again.'; }
+  }
+  return `Choose a JPEG or PNG up to ${MAX_UPLOAD_MIB} MiB.`;
 }
 
 async function uploadDirectly(file: File, attemptId: string) {
   const request = new URLSearchParams({ name: file.name, size: String(file.size), attemptId });
+  if (file.size > MAX_UPLOAD_BYTES && uploadFormat(file.name) === 'jpeg') request.set('nefCandidate', '1');
   const signed = await fetch('/admin/photos/direct-upload', { method: 'POST', body: request });
   const data = await signed.json().catch(() => null);
   if (!signed.ok || !data?.url || !isPhotoId(data.id)) {
@@ -72,22 +81,24 @@ export default function PhotoForm({ photo, view = {}, directUploadEnabled = fals
     } finally { setUploadPhase(''); }
   }, { message: '' });
   const [ratesLoading, setRatesLoading] = useState(false);
-  const [fileError, setFileError] = useState('');
+  const [fileError, setFileError] = useState<string | null>('');
+  async function checkFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    // Pause submission while reading the header. A newer selection takes precedence.
+    setFileError(null);
+    const problem = await fileProblem(file, directUploadEnabled);
+    if (input.files?.[0] === file) setFileError(problem);
+  }
   const editConflict = !!photo && !!state.conflict;
+  const saveDisabled = ratesLoading || pending || editConflict || fileError !== '';
   // Each editor keeps the revision it opened until its own save succeeds.
   const [openedRevision] = useState(photo?.revision);
   const prefix = photo?.id ?? 'new';
   const [visibility, setVisibility] = useState(photo?.published ? 'published' : 'draft');
   return <form method="post" className="photo-form" aria-label={photo ? `Edit ${photo.title}` : 'Add a photo'} onSubmit={event => {
     event.preventDefault();
-    if (ratesLoading || pending || editConflict) return;
+    if (saveDisabled) return;
     const data = new FormData(event.currentTarget);
-    const file = data.get('photo');
-    const problem = fileProblem(file instanceof File ? file : undefined, directUploadEnabled);
-    if (problem) {
-      setFileError(problem);
-      return;
-    }
     if (!photo) data.set('attemptId', uploadAttemptId());
     // Preserve the fields on validation errors. A successful action navigates away.
     startTransition(() => action(data));
@@ -99,11 +110,11 @@ export default function PhotoForm({ photo, view = {}, directUploadEnabled = fals
         <input type="hidden" name="revision" value={openedRevision}/>
         {Object.entries(view).map(([name, value]) => <input key={name} type="hidden" name={name} value={value}/>)}
       </> : <label>Original image
-        <input name="photo" type="file" accept={['image/jpeg', 'image/png', ...(directUploadEnabled ? rawFormats.map(format => '.' + format) : [])].join(',')} required
+        <input name="photo" type="file" accept={['.jpg', '.jpeg', '.png', 'image/jpeg', 'image/png', ...(directUploadEnabled ? rawFormats.map(format => '.' + format) : [])].join(',')} required
           aria-invalid={!!fileError} aria-describedby="new-photo-limit new-photo-error"
-          onChange={event => setFileError(fileProblem(event.currentTarget.files?.[0], directUploadEnabled))}/>
-        <small id="new-photo-limit">JPEG or PNG · up to {MAX_UPLOAD_MIB} MiB and 50 megapixels.
-          {directUploadEnabled && ' Supported camera RAW files · up to 250 MiB. The shop creates the preview automatically.'} The original stays private.</small>
+          onChange={event => void checkFile(event.currentTarget)}/>
+        <small id="new-photo-limit">JPEG (.jpg or .jpeg) or PNG · up to {MAX_UPLOAD_MIB} MiB and 50 megapixels.
+          {directUploadEnabled && ' Supported camera RAW files · up to 250 MiB. The shop saves Nikon NEF files as RAW even when their names end in .jpg or .jpeg.'} The shop creates the watermarked preview automatically. The original stays private.</small>
         <span id="new-photo-error" className="form-error" role="status">{fileError}</span>
       </label>}
       <label>Title<input name="title" maxLength={120} defaultValue={photo?.title} required/></label>
@@ -116,7 +127,7 @@ export default function PhotoForm({ photo, view = {}, directUploadEnabled = fals
     <PriceEditor prefix={prefix} initialPrices={photo?.prices ?? prices} onBusyChange={setRatesLoading}/>
       {photo && <OriginalPhotoDetails photo={photo}/>}
       {photo && <label>Visibility<select name="status" value={visibility} onChange={event => setVisibility(event.target.value)}><option value="draft">Draft — hidden from gallery</option><option value="published">Published — preview visible in gallery</option></select></label>}
-      <button className="primary-button" type="submit" disabled={pending || ratesLoading || !!fileError || editConflict}>{pending ? 'Saving…' : photo ? 'Save changes' : 'Upload and save draft'}</button>
+      <button className="primary-button" type="submit" disabled={saveDisabled}>{pending ? 'Saving…' : photo ? 'Save changes' : 'Upload and save draft'}</button>
     </fieldset>
     <p role="status" className="form-error">
       {pending ? uploadPhase : state.message}
