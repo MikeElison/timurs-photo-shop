@@ -39,9 +39,11 @@ flowchart LR
 | Stripe | Hosts card entry and Checkout, owns session and payment records, and notifies the app via signed events. The app sends the order reference, selected amount and currency, item text and purchase email. Stripe’s verified payment records drive fulfilment. |
 | Resend | Delivers queued test messages to approved real inboxes under the configured sender. The app keeps its own queuing and delivery-attempt records in PostgreSQL. Support replies need a monitored mailbox. |
 | Domain registrar and DNS | Registrar access controls renewal and delegation. DNS points the shop hostname to Render and provides the records for authorizing the sending domain. Confirm the current registrar and DNS operator during handover. |
-| Frankfurter | The price editor can request a dated GBP reference rate for EUR and USD. The request contains the currency codes and date. The shop saves explicit prices. |
+| Frankfurter | The price editor requests dated GBP reference rates for EUR and USD. Only the currency codes and date are sent. The shop saves explicit prices. |
 
 Implementation references. [Dependencies](../package-lock.json) · [Scripts](../package.json) · [Web routing](../next.config.ts) · [Database pool](../lib/db-pool.ts) · [Worker](../scripts/mail-flush.ts) · [Rates](../lib/exchange-rates.ts)
+
+If **Suggest EUR/USD from GBP** fails, check the web service logs for `Exchange-rate lookup failed.` The first request allows three seconds. A timeout, connection failure, HTTP 408 or 5xx response, or unusable data triggers one uncached two-second retry for the same date. Other 4xx responses, including rate limits, stop immediately. Both rates must be for the same date, no more than seven days old and never in the future. A failed lookup leaves the price fields unchanged. The log records only the failure categories or HTTP statuses.
 
 ## Runtime and trust boundaries
 

@@ -12,7 +12,9 @@ test('validates dated GBP rates and rejects stale, future, malformed or incomple
 });
 test('requests today explicitly when the latest feed may already be dated tomorrow', async () => {
   const nearMidnight = new Date('2026-11-01T23:59:59Z');
+  let calls = 0;
   const result = await fetchExchangeQuote(nearMidnight, async (input, options) => {
+    calls++;
     const url = new URL(String(input));
     assert.equal(url.origin, 'https://api.frankfurter.dev');
     assert.equal(url.pathname, '/v2/rates');
@@ -22,15 +24,60 @@ test('requests today explicitly when the latest feed may already be dated tomorr
     assert.ok(options?.signal, 'Rate requests retain their timeout');
     return Response.json(rows.map(row => ({ ...row, date: '2026-11-01' })));
   });
+  assert.equal(calls, 1);
   assert.equal(result.date, '2026-11-01');
   assert.deepEqual(result.rates, quote.rates);
 });
-test('dated requests still reject future/stale rates and service failures', async () => {
+test('one uncached retry can recover a temporary failure without changing the date or mixing rates', async () => {
+  for (const fail of [
+    () => { throw new TypeError('Network unavailable'); },
+    () => { throw new DOMException('Timed out', 'TimeoutError'); },
+    () => new Response(null, { status: 503 }),
+    () => new Response('not JSON'),
+    () => Response.json([{ ...rows[0], rate: 3 }]),
+  ]) {
+    const calls: { url: string; options?: RequestInit }[] = [];
+    const result = await fetchExchangeQuote(now, async (input, options) => {
+      calls.push({ url: String(input), options });
+      return calls.length === 1 ? fail() : Response.json(rows);
+    });
+    assert.deepEqual(result, quote);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].url, calls[0].url);
+    assert.equal(calls[1].options?.cache, 'no-store');
+    assert.ok(calls[1].options?.signal);
+    assert.notEqual(calls[1].options?.signal, calls[0].options?.signal);
+  }
+});
+test('rate limits and permanent client errors are not retried', async t => {
+  const warnings = t.mock.method(console, 'warn', () => {});
+  for (const status of [400, 403, 429]) {
+    let calls = 0;
+    await assert.rejects(fetchExchangeQuote(now, async () => {
+      calls++;
+      return new Response('private response', { status });
+    }), /service unavailable/);
+    assert.equal(calls, 1);
+    assert.deepEqual(warnings.mock.calls.at(-1)?.arguments, [
+      'Exchange-rate lookup failed.', { first: `HTTP ${status}`, retry: 'skipped' },
+    ]);
+  }
+});
+test('dated requests still reject future/stale rates and service failures', async t => {
+  const warnings = t.mock.method(console, 'warn', () => {});
   for (const date of ['2026-11-02', '2026-10-01']) {
     await assert.rejects(fetchExchangeQuote(new Date('2026-11-01T22:00:00Z'), async () =>
       Response.json(rows.map(row => ({ ...row, date })))), /not recent enough/);
   }
-  await assert.rejects(fetchExchangeQuote(now, async () => new Response(null, { status: 503 })), /service unavailable/);
+  let calls = 0;
+  await assert.rejects(fetchExchangeQuote(now, async () => {
+    if (++calls === 1) throw new DOMException('private details', 'TimeoutError');
+    return new Response('private response', { status: 503 });
+  }), /service unavailable/);
+  assert.equal(calls, 2);
+  assert.deepEqual(warnings.mock.calls.at(-1)?.arguments, [
+    'Exchange-rate lookup failed.', { first: 'timeout', retry: 'HTTP 503' },
+  ]);
 });
 test('rounds suggested amounts to nearest 0.50 with minimum and maximum bounds', () => {
   assert.equal(suggestedPrice('15.00', 1.17), '17.50');
